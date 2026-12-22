@@ -124,9 +124,20 @@ struct HoverIcon: ButtonStyle {
     }
 }
 
+struct PillButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @State private var hover = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 11, weight: .medium)).padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Capsule().fill(.white.opacity(configuration.isPressed ? 0.32 : hover && enabled ? 0.24 : 0.16)))
+            .opacity(enabled ? 1 : 0.45).contentShape(Capsule()).onHover { hover = $0 }
+    }
+}
+
 struct NotchView: View {
-    @ObservedObject var store: UsageStore
+    @ObservedObject var manager: AccountManager
     @ObservedObject var state: PanelState
+    private var store: UsageStore { manager.selected }
     @AppStorage("secondBar") private var secondBar = "month"
     @State private var contentHeight: CGFloat = 420
     @State private var atLogin = SMAppService.mainApp.status == .enabled
@@ -181,49 +192,46 @@ struct NotchView: View {
     }
 
     private var content: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        TimelineView(.periodic(from: .now, by: state.open ? 1 : 3600)) { ctx in
             VStack(alignment: .leading, spacing: 13) {
                 HStack(spacing: 10) {
                     Spark(open: state.open, refreshing: store.refreshing)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(store.account.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            accountMenu
                             Spacer(minLength: 8)
-                            Text(store.account.plan).font(.system(size: 11, weight: .semibold)).foregroundStyle(coralText).fixedSize()
+                            Text(store.signedOut ? "" : store.account.plan).font(.system(size: 11, weight: .semibold)).foregroundStyle(coralText).fixedSize()
                                 .help(store.account.since.map { "Subscribed since " + $0.formatted(.dateTime.month(.wide).year()) } ?? "")
                         }
-                        Text(store.account.email).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
+                        Text(store.signedOut ? "Not signed in" : store.account.email).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
-                meter("Weekly", resets(store.weekly), store.weekly?.percent,
-                      caption: store.shares.isEmpty ? nil
-                        : store.shares.map { "\($0.name) \(Int($0.percentOfLimit))%" }.joined(separator: "  ·  "),
-                      pace: elapsed(store.weekly, 7 * 86400))
-                    .help("The white mark shows how much of the week has passed.")
-                meter("Monthly", "Estimate since \(store.month.trackedSince.formatted(.dateTime.month(.abbreviated).day()))",
-                      store.weekly == nil ? nil : store.month.percent(), pace: monthElapsed)
-                    .help("Claude has no monthly limit. This compares the weekly usage seen by this app with a month of weekly allowances.")
-                meter("Session", resets(store.session), store.session?.percent, pace: elapsed(store.session, 5 * 3600))
-                    .help("The white mark shows how much of the 5-hour session has passed.")
-                if let c = store.credits { meter("Credits", "Extra usage this month", c.percent) }
+                if manager.signIn != nil { signInView }
+                else if manager.cliMissing { prompt("Claude Code isn't installed", "Tokenotch uses it to sign in and read your usage.") {
+                    Button("Get Claude Code") { NSWorkspace.shared.open(URL(string: "https://code.claude.com/docs/en/setup")!) } } }
+                else if store.signedOut || store.expired { prompt(store.expired ? "Your sign-in has expired" : "Sign in to see your usage",
+                    "Opens Claude's sign-in page in your browser.") {
+                    Button("Sign In") { manager.beginSignIn(store) }
+                    Button("Use SSO") { manager.beginSignIn(store, sso: true) } } }
+                else { meters }
 
                 HStack(spacing: 4) {
                     HStack(spacing: 6) {
-                        Circle().fill(store.error != nil ? .orange : store.claudeRunning ? .green : .gray).frame(width: 6, height: 6)
+                        Circle().fill(store.error != nil || manager.notice != nil ? .orange : store.claudeRunning ? .green : .gray).frame(width: 6, height: 6)
                             .help(store.claudeRunning ? "Claude is open" : "Claude is closed")
-                        Text(store.error ?? store.fetchedAt.map { "Synced \(ago($0, ctx.date))" } ?? "Syncing…").monospacedDigit()
+                        Text(manager.notice ?? store.error ?? status(ctx.date)).monospacedDigit().lineLimit(2)
                     }
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
                     Spacer()
-                    Button { store.refresh() } label: {
+                    Button { manager.refresh(.manual) } label: {
                         Image(systemName: "arrow.clockwise")
                             .rotationEffect(.degrees(store.refreshing && !reduceMotion ? 360 : 0))
                             .animation(store.refreshing ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default, value: store.refreshing)
                     }
                     .disabled(store.refreshing).help("Sync now").accessibilityLabel("Sync now")
-                    Button { if let u = claudeAppURL { NSWorkspace.shared.open(u) } } label: { Image(systemName: "arrow.up.forward.app") }
-                        .disabled(claudeAppURL == nil).help("Open Claude").accessibilityLabel("Open Claude")
+                    Button { NSWorkspace.shared.open(claudeAppURL ?? URL(string: "https://claude.ai")!) } label: { Image(systemName: "arrow.up.forward.app") }
+                        .help("Open Claude").accessibilityLabel("Open Claude")
                     Menu {
                         Picker("Second menu bar meter", selection: $secondBar) {
                             Text("Monthly").tag("month"); Text("Current session").tag("session")
@@ -241,6 +249,78 @@ struct NotchView: View {
             }
             .padding(.horizontal, 16).padding(.bottom, 13)
             .padding(.top, 14)
+        }
+    }
+
+    @ViewBuilder private var meters: some View {
+        meter("Weekly", resets(store.weekly), store.weekly?.percent,
+              caption: store.shares.isEmpty ? nil
+                : store.shares.map { "\($0.name) \(Int($0.percentOfLimit))%" }.joined(separator: "  ·  "),
+              pace: elapsed(store.weekly, 7 * 86400))
+            .help("The white mark shows how much of the week has passed.")
+        meter("Monthly", "Estimate since \(store.month.trackedSince.formatted(.dateTime.month(.abbreviated).day()))",
+              store.weekly == nil ? nil : store.month.percent(), pace: monthElapsed)
+            .help("Claude has no monthly limit. This compares the weekly usage seen by this app with a month of weekly allowances.")
+        meter("Session", resets(store.session), store.session?.percent, pace: elapsed(store.session, 5 * 3600))
+            .help("The white mark shows how much of the 5-hour session has passed.")
+        if let c = store.credits { meter("Credits", "Extra usage this month", c.percent) }
+    }
+
+    private func status(_ now: Date) -> String {
+        if manager.signIn != nil { return "Waiting for sign-in" }
+        if manager.cliMissing || store.signedOut || store.expired { return "Not syncing" }
+        return store.fetchedAt.map { "Synced \(ago($0, now))" } ?? "Syncing…"
+    }
+
+    private func label(_ s: UsageStore) -> String {
+        if s.signedOut { return s.dir == nil ? "Claude Code (signed out)" : "Signed out" }
+        let who = s.account.email.isEmpty ? s.account.name : s.account.email
+        return who + (s.weekly.map { "  ·  \(Int($0.percent.rounded()))% weekly" } ?? "")
+    }
+
+    private var accountMenu: some View {
+        Menu {
+            ForEach(manager.stores, id: \.id) { s in
+                Toggle(label(s), isOn: Binding(get: { s === store }, set: { _ in manager.select(s) }))
+            }
+            Divider()
+            Menu("Add Account") {
+                Button("Claude Subscription…") { manager.beginSignIn() }
+                Button("Single Sign-On (SSO)…") { manager.beginSignIn(sso: true) }
+            }.disabled(manager.signIn != nil || manager.cliMissing)
+            let added = manager.stores.filter { $0.dir != nil }
+            if !added.isEmpty {
+                Menu("Remove Account") {
+                    ForEach(added, id: \.id) { s in Button(s.signedOut ? "Signed out" : s.account.email) { manager.remove(s) } }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(store.signedOut ? "Claude" : store.account.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).opacity(0.7)
+            }.contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .help("Switch or add accounts").accessibilityLabel("Account: \(store.account.name)")
+    }
+
+    private func prompt(_ title: String, _ detail: String, @ViewBuilder buttons: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 12, weight: .semibold))
+            Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) { buttons() }.buttonStyle(PillButton()).padding(.top, 5)
+        }
+    }
+
+    private var signInView: some View {
+        prompt("Finish signing in in your browser",
+               "It uses the Claude account your browser is signed in to. For another account, open the link in a private window, then paste the code it shows.") {
+            Button("Copy Link") {
+                guard let u = manager.signIn?.url else { return }
+                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(u.absoluteString, forType: .string)
+            }.disabled(manager.signIn?.url == nil)
+            Button("Paste Code") { manager.submit(code: NSPasteboard.general.string(forType: .string) ?? "") }
+            Button("Cancel") { manager.cancelSignIn() }
         }
     }
 

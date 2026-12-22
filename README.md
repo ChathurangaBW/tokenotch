@@ -14,7 +14,7 @@ Unofficial project, not affiliated with or endorsed by Anthropic.
 ## Requirements
 
 - macOS 14 or later
-- [Claude Code](https://code.claude.com), installed and signed in with a Claude subscription
+- [Claude Code](https://code.claude.com), and a Claude subscription. You can sign in from Tokenotch.
 - Optional: the Claude desktop app. The spark icon is read from it and is not included here.
 
 ## Install
@@ -32,11 +32,23 @@ open ~/Applications/Tokenotch.app
 
 The app registers itself to open at login. Turn that off from the gear menu.
 
+## Accounts
+
+Tokenotch starts with the account Claude Code is signed in to. Click the name in the dropdown to switch accounts, or choose **Add Account** to sign in to another with a Claude subscription or single sign-on (SSO).
+
+- Sign-in happens on Claude's own page, through the official `claude auth login` command.
+- The page uses whichever Claude account your browser is signed in to. To add a different one, choose **Copy Link**, open it in a private window, then use **Paste Code** if the page shows a code.
+- Each added account has its own folder in `~/Library/Application Support/Tokenotch/accounts`, separate from your normal Claude Code login. **Remove Account** signs it out and deletes that folder.
+- Switching accounts changes what Tokenotch shows. It does not change the account Claude Code uses.
+- API (Console) accounts are not supported, because they have no plan limits to show.
+
+To uninstall, remove any added accounts first, turn off **Open at login**, quit, then delete the app.
+
 ## How it works
 
-- About once a minute it runs `claude -p "/usage"`, which makes no model call and uses no tokens.
-- It then reads the usage and account details Claude Code stores in `~/.claude.json`. This file and its format are internal to Claude Code and may change without notice.
-- It does not read your login token, and has no analytics or network code of its own.
+- Every 5 minutes, and when you open the dropdown, it runs `claude -p "/usage"`, which makes no model call and uses no tokens. Claude limits how often usage can be checked, so Tokenotch waits longer if a check is refused. Changes Claude Code makes itself show up within seconds.
+- It then reads the usage and account details Claude Code stores in `~/.claude.json`, or in the folder of an added account. This file and its format are internal to Claude Code and may change without notice.
+- It does not read your password or login token, and has no analytics or network code of its own.
 
 ## Reading the bars
 
@@ -47,7 +59,7 @@ The app registers itself to open at login. Turn that off from the gear menu.
 
 ## Development
 
-`./test.sh` runs the tests. `./build.sh --zip` packages a release.
+`./test.sh` runs the tests, using a stand-in for Claude Code so no real account is touched. `./build.sh --zip` packages a release.
 
 ## License
 

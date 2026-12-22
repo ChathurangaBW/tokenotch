@@ -11,13 +11,15 @@ final class NotchPanel: NSPanel {
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
-    let store = UsageStore(), state = PanelState()
+    let manager = AccountManager(), state = PanelState()
+    var store: UsageStore { manager.selected }
     var item: NSStatusItem!
     var panel: NotchPanel!
     var bag = Set<AnyCancellable>()
     var monitor: Any?
     var appearance: NSKeyValueObservation?
     var drawn = ""
+    var lastWeekly: String?
     var angle: CGFloat = 0
     var spin: Timer?
 
@@ -37,16 +39,14 @@ final class NotchPanel: NSPanel {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.onEscape = { [weak self] in self?.close() }
-        let host = NSHostingView(rootView: NotchView(store: store, state: state))
+        let host = NSHostingView(rootView: NotchView(manager: manager, state: state))
         host.sizingOptions = []; host.safeAreaRegions = []
         panel.contentView = host
 
-        store.objectWillChange.merge(with: NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in }.eraseToAnyPublisher())
+        manager.objectWillChange.merge(with: NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in }.eraseToAnyPublisher())
             .debounce(for: .milliseconds(50), scheduler: RunLoop.main)
             .sink { [weak self] in self?.draw() }.store(in: &bag)
-        store.$weekly.map { Int(($0?.percent ?? 0).rounded()) }.removeDuplicates().dropFirst()
-            .sink { [weak self] _ in self?.spinIcon() }.store(in: &bag)
-        store.start(); draw()
+        manager.start(); draw()
 
         if !UserDefaults.standard.bool(forKey: "didSetLogin") {
             do { try SMAppService.mainApp.register(); UserDefaults.standard.set(true, forKey: "didSetLogin") }
@@ -76,6 +76,8 @@ final class NotchPanel: NSPanel {
         }
     }
 
+    func applicationWillTerminate(_ n: Notification) { manager.cancelSignIn() }
+
     func snapshot(_ v: NSView, _ url: URL) {
         // Always render at 2x so the image is sharp whatever display is attached.
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.bounds.width * 2), pixelsHigh: Int(v.bounds.height * 2),
@@ -99,9 +101,13 @@ final class NotchPanel: NSPanel {
 
         // Setting the image re-fires the appearance observer, so only draw real changes.
         let turn = angle
-        let key = "\(turn) \(rows) \(warning) \(critical) \(ink)"
+        let key = "\(manager.stores.count) \(store.identity) \(turn) \(rows) \(warning) \(critical) \(ink)"
         guard key != drawn else { return }
         drawn = key
+        // Turn the spark when this account's weekly number changes.
+        let now = "\(store.id) \(Int((store.weekly?.percent ?? 0).rounded()))"
+        if let last = lastWeekly, last != now { spinIcon() }
+        lastWeekly = now
 
         let img = NSImage(size: .init(width: 108, height: 22), flipped: false) { _ in
             if let icon {
@@ -133,7 +139,9 @@ final class NotchPanel: NSPanel {
             return true
         }
         button.image = img
-        let label = "Claude usage: weekly \(Int(rows[0].1 ?? 0))%, \(useSession ? "session" : "monthly estimate") \(Int(second ?? 0))%"
+        func spoken(_ p: Double?) -> String { p.map { "\(Int($0.rounded()))%" } ?? "unknown" }
+        let label = "Claude usage: weekly \(spoken(rows[0].1)), \(useSession ? "session" : "monthly estimate") \(spoken(second))"
+            + (manager.stores.count > 1 ? " (\(store.account.email))" : "")
         button.setAccessibilityLabel(label)
         button.toolTip = label
     }
@@ -170,7 +178,7 @@ final class NotchPanel: NSPanel {
         panel.setFrame(PanelLayout.frame(screen: screen.frame, menuBar: menuBar(screen), anchorX: anchor), display: true)
         panel.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { self.state.open = true }
-        store.refresh()
+        manager.refresh(.opened)
         spinIcon()
         monitor = monitor ?? NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {

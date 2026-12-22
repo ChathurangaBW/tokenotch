@@ -31,4 +31,6 @@ for (name, w, h, bar) in screens {
     }
     check("fits \(name) \(Int(w))x\(Int(h))", bad, 0)
 }
+MainActor.assumeIsolated { accountTests() }
+print(failures == 0 ? "All tests passed" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

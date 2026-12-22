@@ -63,35 +63,60 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
     @Published var warning = 75.0
     @Published var critical = 90.0
 
-    private let config = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
-    private var lastModified: Date?
-    private var timers: [Timer] = []
+    /// No Claude login in this config folder.
+    @Published var signedOut = false
+    /// There was a login, but Claude Code says it no longer works.
+    @Published var expired = false
 
-    func start() {
-        if let d = UserDefaults.standard.data(forKey: "month"),
-           let m = try? JSONDecoder().decode(MonthTracker.self, from: d) { month = m }
-        tick(); refresh()
-        // Cheap modification check: shows Claude Code's own updates within 2 seconds.
-        timers.append(.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() } })
-        // Claude Code refetches at most once a minute.
-        timers.append(.scheduledTimer(withTimeInterval: 65, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() } })
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() } }
+    let id: String
+    /// Claude Code config folder, or nil for Claude Code's own default login.
+    let dir: URL?
+    var retired = false
+    var identity = ""
+    var monthKey: String { dir == nil ? "month" : "month-\(id)" }
+    private let config: URL
+    private let defaults: UserDefaults
+    private var lastModified: Date?
+    private(set) var lastTry: Date?
+    private(set) var failures = 0
+
+    init(id: String, dir: URL?, defaults: UserDefaults, config: URL? = nil) {
+        self.id = id; self.dir = dir; self.defaults = defaults
+        self.config = config ?? (dir ?? FileManager.default.homeDirectoryForCurrentUser).appendingPathComponent(".claude.json")
+        if let d = defaults.data(forKey: monthKey), let m = try? JSONDecoder().decode(MonthTracker.self, from: d) { month = m }
     }
 
-    private func tick() {
+    func tick() {
         let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").isEmpty
         if running != claudeRunning { claudeRunning = running }
         let m = (try? FileManager.default.attributesOfItem(atPath: config.path))?[.modificationDate] as? Date
-        if m != lastModified { lastModified = m; load() }
+        guard m != lastModified || m == nil else { return }
+        lastModified = m
+        let was = signedOut
+        load()
+        if was && !signedOut { signedInAgain(); refresh(.opened) }
     }
 
+    private func clear() {
+        session = nil; weekly = nil; credits = nil; shares = []; fetchedAt = nil
+    }
+
+    func signedInAgain() { expired = false; error = nil; failures = 0; lastTry = nil }
+
     func load() {
-        guard let data = try? Data(contentsOf: config),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        let o = root["oauthAccount"] as? [String: Any] ?? [:]
+        guard let data = try? Data(contentsOf: config) else {
+            if !signedOut { signedOut = true; account = Account(); identity = ""; clear() }
+            return
+        }
+        // Unreadable JSON is a write in progress: keep what is shown and wait for the next change.
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        guard let o = root["oauthAccount"] as? [String: Any] else {
+            signedOut = true; account = Account(); identity = ""; clear()
+            return
+        }
+        signedOut = false
+        let newIdentity = "\(o["accountUuid"] as? String ?? "")/\(o["organizationUuid"] as? String ?? "")"
+        if newIdentity != identity { identity = newIdentity; clear() }
         let tier = (o["organizationRateLimitTier"] as? String ?? "") + (o["userRateLimitTier"] as? String ?? "")
         var plan = (o["organizationType"] as? String ?? "claude").split(separator: "_").map(\.capitalized).joined(separator: " ")
         if tier.contains("20x") { plan += " 20x" } else if tier.contains("5x") { plan += " 5x" }
@@ -105,7 +130,7 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         let id = cache["accountUuid"] as? String ?? ""
         // After switching accounts the cache can still describe the old one.
         if let current = o["accountUuid"] as? String, current != id {
-            session = nil; weekly = nil; credits = nil; shares = []; fetchedAt = nil
+            clear()
             return
         }
         func limit(_ k: String) -> Limit? {
@@ -124,41 +149,56 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         let stamp = Date(timeIntervalSince1970: ms / 1000)
         if stamp != fetchedAt {
             fetchedAt = stamp
+            error = nil
             if let w = weekly {
                 month.record(w.percent, reset: w.resetsAt, account: id)
-                UserDefaults.standard.set(try? JSONEncoder().encode(month), forKey: "month")
+                if !retired { defaults.set(try? JSONEncoder().encode(month), forKey: monthKey) }
             }
+        }
+    }
+
+    enum Reason { case scheduled(every: TimeInterval), opened, manual }
+
+    /// Claude refuses usage checks that come too often, so space them out and back off after a refusal.
+    func mayRefresh(_ reason: Reason, now: Date = Date()) -> Bool {
+        let sinceTry = now.timeIntervalSince(lastTry ?? .distantPast)
+        let age = now.timeIntervalSince(fetchedAt ?? .distantPast)
+        switch reason {
+        case .manual: return sinceTry >= 60 && age >= 60
+        case .opened: return sinceTry >= 60 && age >= 60 && failures == 0
+        case .scheduled(let every):
+            // `age` also counts updates made by Claude Code itself.
+            return min(sinceTry, age) >= every && sinceTry >= every * pow(2, Double(min(failures, 3)))
         }
     }
 
     /// Asks the Claude Code CLI for `/usage`. It makes no model call and uses no tokens,
     /// and this app never sees the login token.
-    func refresh() {
-        guard !refreshing else { return }
-        let home = NSHomeDirectory()
-        guard let cli = ["\(home)/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
-            .first(where: FileManager.default.isExecutableFile) else { error = "Claude Code CLI not found"; return }
-        refreshing = true
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: cli)
-        p.arguments = ["-p", "/usage", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--output-format", "json"]
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Tokenotch")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        p.currentDirectoryURL = dir
-        p.environment = ["HOME": home, "USER": NSUserName(), "PATH": "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"]
-        p.standardInput = FileHandle.nullDevice
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        p.terminationHandler = { proc in
-            let ok = proc.terminationStatus == 0
-            DispatchQueue.main.async { MainActor.assumeIsolated {
-                self.refreshing = false
-                self.load()
-                let stale = self.fetchedAt.map { Date().timeIntervalSince($0) > 300 } ?? true
-                self.error = !ok || stale ? "Can't sync. Check Claude Code is signed in." : nil
-            } }
+    func refresh(_ reason: Reason) {
+        guard !refreshing, !signedOut, !retired, mayRefresh(reason) else { return }
+        let before = fetchedAt
+        let started = ClaudeCLI.run(["-p", "/usage", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config",
+                                     "--output-format", "json"], configDir: dir) { [self] _ in
+            load()
+            if signedOut { refreshing = false; return }
+            if let f = fetchedAt, f != before { failures = 0; refreshing = false; error = nil; expired = false; return }
+            failures += 1
+            checkLogin()
         }
-        do { try p.run() } catch { refreshing = false; self.error = "Couldn't run Claude Code"; return }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 30) { if p.isRunning { p.terminate() } }
+        if started != nil { refreshing = true; lastTry = Date() }
+    }
+
+    /// Tells an expired login apart from being offline.
+    private func checkLogin() {
+        var text = ""
+        let started = ClaudeCLI.run(["auth", "status", "--json"], configDir: dir, output: { text += $0 }) { [self] _ in
+            refreshing = false
+            let reply = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+            expired = reply?["loggedIn"] as? Bool == false
+            let age = fetchedAt.map { Date().timeIntervalSince($0) }
+            // One refused check is normal; only mention it once the numbers are getting old.
+            error = expired ? nil : age == nil ? "No usage data yet. Will retry." : age! > 900 ? "Not updated for \(Int(age! / 60))m. Retrying." : nil
+        }
+        if started == nil { refreshing = false }
     }
 }
