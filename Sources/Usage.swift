@@ -1,7 +1,11 @@
 import AppKit
 import SwiftUI
 
-struct Limit: Equatable { var percent: Double; var resetsAt: Date? }
+struct Limit: Equatable {
+    var percent: Double         // the whole number Claude itself shows (it rounds up)
+    var precise: Double         // unrounded, for adding up the month
+    var resetsAt: Date?
+}
 struct Share: Equatable, Identifiable { var id: String; var name: String; var percentOfLimit: Double }
 struct Account: Equatable { var name = "Claude user"; var email = ""; var plan = "Claude"; var since: Date? }
 
@@ -134,8 +138,8 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
             return
         }
         func limit(_ k: String) -> Limit? {
-            guard let d = u[k] as? [String: Any], let p = num(d["utilization_precise"]) ?? num(d["utilization"]) else { return nil }
-            return Limit(percent: p, resetsAt: parseDate(d["resets_at"]))
+            guard let d = u[k] as? [String: Any], let p = num(d["utilization"]) ?? num(d["utilization_precise"])?.rounded(.up) else { return nil }
+            return Limit(percent: p, precise: num(d["utilization_precise"]) ?? p, resetsAt: parseDate(d["resets_at"]))
         }
         session = limit("five_hour"); weekly = limit("seven_day")
         let extra = u["extra_usage"] as? [String: Any]
@@ -151,7 +155,7 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
             fetchedAt = stamp
             error = nil
             if let w = weekly {
-                month.record(w.percent, reset: w.resetsAt, account: id)
+                month.record(w.precise, reset: w.resetsAt, account: id)
                 if !retired { defaults.set(try? JSONEncoder().encode(month), forKey: monthKey) }
             }
         }

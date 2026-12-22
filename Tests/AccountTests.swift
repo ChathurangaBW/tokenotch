@@ -32,12 +32,13 @@ import Foundation
         """
         {"oauthAccount":{"accountUuid":"\(account)","organizationUuid":"org","displayName":"P","emailAddress":"p@example.com","organizationType":"claude_pro"},
          "cachedUsageUtilization":{"fetchedAtMs":\(Int(Date().timeIntervalSince1970 * 1000)),"accountUuid":"\(cache)","utilization":
-          {"five_hour":null,"seven_day":{"utilization":12,"resets_at":"\(reset)"},"extra_usage":{"is_enabled":true,"utilization":7},
+          {"five_hour":null,"seven_day":{"utilization":12,"utilization_precise":11.2,"resets_at":"\(reset)"},"extra_usage":{"is_enabled":true,"utilization":7},
            "seven_day_breakdown":{"rows":[{"key":"chat","display_name":"Chats","percent_of_limit":12},{"key":"other","percent_of_limit":0}]}}}}
         """
     }
     write(primaryJSON(account: "p", cache: "p")); first.load()
     expect("reads account and usage", !first.signedOut && first.account.plan == "Claude Pro" && first.weekly?.percent == 12)
+    expect("shows Claude's own rounded number, tracks the precise one", first.weekly?.percent == 12 && first.month.points == 11.2)
     expect("missing session is empty, credits and split shown", first.session == nil && first.credits?.percent == 7 && first.shares.count == 1)
     write("{\"oauthAcc"); first.load(); expect("half-written file keeps last numbers", first.weekly?.percent == 12)
     write(primaryJSON(account: "q", cache: "p")); first.load(); expect("other account's numbers are not shown", first.weekly == nil)
@@ -73,7 +74,7 @@ import Foundation
     let again = make()
     again.stores.forEach { $0.load() }
     expect("accounts and choice survive a restart", again.stores.count == 3 && again.selected.account.email == "c@example.com")
-    expect("monthly totals kept per account", again.stores.map(\.month.account) == ["p", "b", "c"] && again.stores.allSatisfy { $0.month.points == $0.weekly?.percent })
+    expect("monthly totals kept per account", again.stores.map(\.month.account) == ["p", "b", "c"] && again.stores.allSatisfy { abs($0.month.points - ($0.weekly?.precise ?? -1)) < 0.001 })
 
     try! fm.createDirectory(at: root.appendingPathComponent(UUID().uuidString), withIntermediateDirectories: true)
     try! fm.createDirectory(at: root.appendingPathComponent("not-ours"), withIntermediateDirectories: true)
