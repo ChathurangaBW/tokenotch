@@ -237,6 +237,10 @@ struct NotchView: View {
                     Button { NSWorkspace.shared.open(claudeAppURL ?? URL(string: "https://claude.ai")!) } label: { Image(systemName: "arrow.up.forward.app") }
                         .help("Open Claude").accessibilityLabel("Open Claude")
                     Menu {
+                        Text(AppInfo.versionLine)
+                        Button("About Tokenotch…") { AppInfo.showAbout() }
+                        Button("Tokenotch on GitHub") { NSWorkspace.shared.open(AppInfo.repo) }
+                        Divider()
                         Picker("Second menu bar meter", selection: $secondBar) {
                             Text("Monthly").tag("month"); Text("Current session").tag("session")
                         }
