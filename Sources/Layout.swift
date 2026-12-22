@@ -1,5 +1,6 @@
 import Foundation
 
+/// Panel geometry, kept free of AppKit so the tests can check it on every screen size.
 enum PanelLayout {
     /// The window is larger than the visible panel to leave room for its shadow.
     static let window = CGSize(width: 340, height: 420)

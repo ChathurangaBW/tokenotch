@@ -1,6 +1,6 @@
 import AppKit
-import Darwin
 import Combine
+import Darwin
 
 /// The accounts shown in the app. The first is Claude Code's own login; each added one
 /// has its own Claude Code config folder, so signing in never disturbs the others.
@@ -50,7 +50,7 @@ import Combine
         timers.append(.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.stores.forEach { $0.tick() }; self?.readLive() } })
         watchLive()
-        // The account on show syncs every 5 minutes, the others every 15.
+        // The account on show syncs every 5 minutes (15 while Live sync feeds it), the others every 15.
         timers.append(.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -165,12 +165,12 @@ import Combine
             if s.isNew { discard(store) }
             return show("Sign-in didn't finish. Please try again.")
         }
+        // Claude Code's own login may legitimately match an added account, so only added ones are checked.
+        if store.dir != nil, let same = stores.first(where: { $0 !== store && !$0.signedOut && $0.identity == store.identity }) {
+            if s.isNew { discard(store); select(same) } else { store.signedInAgain(); select(store) }
+            return show(s.isNew ? "That account is already added" : "This is the same account as \(same.account.email). Remove one of them.")
+        }
         if s.isNew {
-            if let same = stores.first(where: { !$0.signedOut && $0.identity == store.identity }) {
-                discard(store)
-                select(same)
-                return show("That account is already added")
-            }
             add(store)
             save()
         }
@@ -214,7 +214,8 @@ import Combine
     }
     private func save() { defaults.set(stores.filter { $0.dir != nil }.map(\.id), forKey: "accounts") }
 
-    private func show(_ text: String) {
+    /// Shows a short notice in the panel; it clears itself after six seconds unless replaced.
+    func show(_ text: String) {
         notice = text
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in if self?.notice == text { self?.notice = nil } }
     }

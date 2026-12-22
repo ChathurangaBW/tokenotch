@@ -80,6 +80,16 @@ import Foundation
     try! setup.turnOff()
     let back = try! JSONSerialization.jsonObject(with: Data(text().utf8)) as! NSDictionary
     expect("their status line comes back", back.isEqual(try! JSONSerialization.jsonObject(with: Data(theirs.utf8))))
+
+    // The saved copy goes missing while Live sync is on: the original is recovered from the wrapper.
+    try! setup.turnOn()
+    try? fm.removeItem(at: support.appendingPathComponent("previous-statusline.json"))
+    LiveSetup(settings: file, support: support, binary: app.path + "3").repair()
+    expect("a lost saved copy is recovered from the wrapper", shell("yo") == "it's yo\n" && text().contains("Tokenotch3"))
+    try? fm.removeItem(at: support.appendingPathComponent("previous-statusline.json"))
+    try! setup.turnOff()
+    let restored = try! JSONSerialization.jsonObject(with: Data(text().utf8)) as! NSDictionary
+    expect("turning off after a lost copy still restores it", restored.isEqual(try! JSONSerialization.jsonObject(with: Data(theirs.utf8))))
     let moved = LiveSetup(settings: file, support: support, binary: "/private/var/folders/x/AppTranslocation/1/Tokenotch.app/Contents/MacOS/Tokenotch")
     expect("refuses a temporary app path", (try? moved.turnOn()) == nil && !moved.isOn)
     try! #"{"disableAllHooks":true}"#.write(to: file, atomically: true, encoding: .utf8)

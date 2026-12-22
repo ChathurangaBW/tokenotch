@@ -17,15 +17,25 @@ import Foundation
         p.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
         p.arguments = ["-lic", "echo \"@@$(command -v claude)@@\""]
         p.standardInput = FileHandle.nullDevice; p.standardOutput = out; p.standardError = FileHandle.nullDevice
-        p.terminationHandler = { _ in
-            let text = String(decoding: out.fileHandleForReading.availableData, as: UTF8.self)
-            let parts = text.components(separatedBy: "@@")
+        let box = LocateBox()
+        let finish: @Sendable () -> Void = {
+            guard let data = box.take() else { return }
+            let parts = String(decoding: data, as: UTF8.self).components(separatedBy: "@@")
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 if parts.count >= 3, FileManager.default.isExecutableFile(atPath: parts[1]) { path = parts[1] }
                 searched = true; done()
             } }
         }
-        do { try p.run() } catch { searched = true; return done() }
+        // Read as it arrives: a chatty profile fills the pipe and would otherwise stall the shell.
+        out.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil; finish() } else { box.append(d) }
+        }
+        // A background job started by the profile can keep the pipe open after the shell has gone.
+        p.terminationHandler = { _ in
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { out.fileHandleForReading.readabilityHandler = nil; finish() }
+        }
+        do { try p.run() } catch { out.fileHandleForReading.readabilityHandler = nil; searched = true; return done() }
         DispatchQueue.global().asyncAfter(deadline: .now() + 10) { if p.isRunning { p.terminate() } }
     }
 
@@ -53,18 +63,47 @@ import Foundation
         p.standardError = FileHandle.nullDevice
         let pipe = output == nil ? nil : Pipe()
         p.standardOutput = pipe ?? FileHandle.nullDevice
+        // `done` runs once the process has exited and its output has all arrived.
+        let gate = Gate(waitingForOutput: pipe != nil)
+        let finish: @MainActor () -> Void = { if let s = gate.ready() { done(s) } }
         pipe?.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
-            if d.isEmpty { h.readabilityHandler = nil; return }
+            if d.isEmpty {
+                h.readabilityHandler = nil
+                DispatchQueue.main.async { MainActor.assumeIsolated { gate.eof = true; finish() } }
+                return
+            }
             DispatchQueue.main.async { MainActor.assumeIsolated { output?(String(decoding: d, as: UTF8.self)) } }
         }
         p.terminationHandler = { proc in
             let status = proc.terminationStatus
-            // A short wait lets the last output arrive first.
-            DispatchQueue.main.asyncAfter(deadline: .now() + (pipe == nil ? 0 : 0.1)) { MainActor.assumeIsolated { done(status) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { gate.status = status; finish() } }
+            // A child that kept the pipe open must not hold things up for ever.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { pipe?.fileHandleForReading.readabilityHandler = nil; gate.eof = true; finish() } }
         }
         do { try p.run() } catch { return nil }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if p.isRunning { p.terminate() } }
         return p
     }
+}
+
+/// Lets a command report back only after it has both exited and delivered all its output.
+@MainActor private final class Gate {
+    var status: Int32?
+    var eof: Bool
+    private var fired = false
+    init(waitingForOutput: Bool) { eof = !waitingForOutput }
+    func ready() -> Int32? {
+        guard !fired, eof, let status else { return nil }
+        fired = true
+        return status
+    }
+}
+
+/// Collects the login shell's output from a background queue and hands it over once.
+private final class LocateBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data(), taken = false
+    func append(_ d: Data) { lock.lock(); data.append(d); lock.unlock() }
+    func take() -> Data? { lock.lock(); defer { lock.unlock() }; if taken { return nil }; taken = true; return data }
 }

@@ -1,6 +1,7 @@
 import AppKit
-import SwiftUI
+import Combine
 
+/// One usage window (session, week or credits) as last reported by Claude.
 struct Limit: Equatable {
     var percent: Double         // the whole number Claude itself shows (it rounds up)
     var precise: Double         // unrounded, for adding up the month
@@ -11,7 +12,9 @@ struct Limit: Equatable {
         return Limit(percent: 0, precise: 0, resetsAt: nil)
     }
 }
+/// One row of the weekly breakdown, such as how much of the limit chats used.
 struct Share: Equatable, Identifiable { var id: String; var name: String; var percentOfLimit: Double }
+/// Who is signed in, as shown in the panel header.
 struct Account: Equatable { var name = "Claude user"; var email = ""; var plan = "Claude"; var since: Date? }
 
 /// Claude publishes no monthly plan limit, so this adds up weekly usage as it is
@@ -68,10 +71,15 @@ func num(_ v: Any?) -> Double? {
 }
 func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
 
+/// One account's usage, read from its Claude Code config file and kept fresh by asking the CLI.
 @MainActor final class UsageStore: ObservableObject {
     @Published var session: Limit?
     @Published var weekly: Limit?
     @Published var credits: Limit?
+    /// Claude Duet usage. Nil unless Claude's usage data contains a Duet limit for this account.
+    @Published var duet: Limit?
+    /// Length of the Duet window in seconds, when Claude's data says what it is.
+    @Published var duetWindow: TimeInterval?
     @Published var shares: [Share] = []
     @Published var account = Account()
     @Published var month = MonthTracker()
@@ -116,8 +124,8 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
         if running != claudeRunning { claudeRunning = running }
         let m = (try? FileManager.default.attributesOfItem(atPath: config.path))?[.modificationDate] as? Date
         // A limit just reset: redraw now and fetch the new window.
-        let ended = [session, weekly].contains { ($0?.resetsAt).map { $0 <= Date() } ?? false }
-        if ended { session = session?.current(); weekly = weekly?.current(); refresh(.opened) }
+        let ended = [session, weekly, duet].contains { ($0?.resetsAt).map { $0 <= Date() } ?? false }
+        if ended { session = session?.current(); weekly = weekly?.current(); duet = duet?.current(); refresh(.opened) }
         guard m != lastModified || m == nil else { return }
         lastModified = m
         let was = signedOut
@@ -126,7 +134,7 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
     }
 
     private func clear() {
-        session = nil; weekly = nil; credits = nil; shares = []; fetchedAt = nil; cacheStamp = nil; live = []; liveAt = nil; checked = (nil, nil)
+        session = nil; weekly = nil; credits = nil; duet = nil; duetWindow = nil; shares = []; fetchedAt = nil; cacheStamp = nil; live = []; liveAt = nil; checked = (nil, nil)
     }
 
     /// Takes the numbers Claude Code's sessions last received.
@@ -214,6 +222,8 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
         checked = (session, weekly)
         let extra = u["extra_usage"] as? [String: Any]
         credits = extra?["is_enabled"] as? Bool == true ? limit("extra_usage") : nil
+        let found = Self.findDuet(in: u)
+        duet = found?.limit.current(); duetWindow = found?.window
         if let m = u["meter"] as? [String: Any] { warning = num(m["warning"]) ?? 75; critical = num(m["critical"]) ?? 90 }
         let rows = (u["seven_day_breakdown"] as? [String: Any])?["rows"] as? [[String: Any]] ?? []
         shares = rows.compactMap { r in
@@ -233,6 +243,31 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
         }
     }
 
+    /// Finds a Claude Duet limit in Claude's usage data, or nil if the account has none.
+    /// Looks both at top-level entries (like `seven_day`) and in the `limits` list, matching "duet" in the name.
+    static func findDuet(in u: [String: Any]) -> (limit: Limit, window: TimeInterval?)? {
+        func window(_ s: String) -> TimeInterval? {
+            let s = s.lowercased()
+            return s.contains("session") || s.contains("five_hour") ? 5 * 3600 : s.contains("weekly") || s.contains("seven_day") ? 7 * 86400 : nil
+        }
+        func named(_ s: Any?) -> Bool { (s as? String)?.localizedCaseInsensitiveContains("duet") == true }
+        for (k, v) in u.sorted(by: { $0.key < $1.key }) where named(k) {
+            guard let d = v as? [String: Any],
+                  let p = percentage(d["utilization"]) ?? percentage(d["utilization_precise"])?.rounded(.up) else { continue }
+            return (Limit(percent: p, precise: percentage(d["utilization_precise"]) ?? p, resetsAt: parseDate(d["resets_at"])), window(k))
+        }
+        for e in u["limits"] as? [[String: Any]] ?? [] {
+            let scope = e["scope"] as? [String: Any]
+            let names = [e["kind"], e["group"], e["scope_key"], e["display_name"],
+                         (scope?["model"] as? [String: Any])?["display_name"], (scope?["surface"] as? [String: Any])?["display_name"]]
+            guard names.contains(where: named), let p = percentage(e["percent"]) ?? percentage(e["percent_precise"])?.rounded(.up) else { continue }
+            let w = (e["group"] as? String).flatMap(window) ?? (e["kind"] as? String).flatMap(window)
+            return (Limit(percent: p, precise: percentage(e["percent_precise"]) ?? p, resetsAt: parseDate(e["resets_at"])), w)
+        }
+        return nil
+    }
+
+    /// Why a sync was asked for; each reason gets its own spacing in ``mayRefresh(_:now:)``.
     enum Reason { case scheduled(every: TimeInterval), opened, manual }
 
     /// Claude refuses usage checks that come too often, so space them out and back off after a refusal.

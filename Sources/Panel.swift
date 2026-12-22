@@ -1,6 +1,6 @@
 import AppKit
-import SwiftUI
 import ServiceManagement
+import SwiftUI
 
 let coral = Color(red: 0.85, green: 0.47, blue: 0.34)
 let coralText = Color(red: 0.96, green: 0.64, blue: 0.51) // lighter, for contrast on the blur
@@ -11,6 +11,7 @@ let sparkImage: NSImage? = claudeAppURL.flatMap {
     NSImage(contentsOf: $0.appendingPathComponent("Contents/Resources/TrayIconTemplate@3x.png"))
 } ?? NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)
 
+/// Whether the panel is open, and the size it grows from when it opens.
 @MainActor final class PanelState: ObservableObject {
     @Published var open = false
     @Published var notch = CGSize(width: 190, height: 32)
@@ -47,6 +48,7 @@ struct PanelBackground: View {
     }
 }
 
+/// A labelled usage bar that turns orange and red at Claude's own warning levels.
 struct Meter: View {
     let title: String, detail: String
     let percent: Double?
@@ -134,6 +136,7 @@ struct PillButton: ButtonStyle {
     }
 }
 
+/// The panel itself: grows out of the menu bar icon and shows the selected account.
 struct NotchView: View {
     @ObservedObject var manager: AccountManager
     @ObservedObject var state: PanelState
@@ -239,7 +242,8 @@ struct NotchView: View {
                         }
                         Toggle("Live sync with Claude Code", isOn: Binding(get: { manager.liveOn }, set: { manager.setLive($0) }))
                         Toggle("Open at login", isOn: Binding(get: { atLogin }, set: { on in
-                            if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+                            do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+                            catch { manager.show("Couldn't change Open at login: \(error.localizedDescription)") }
                             atLogin = SMAppService.mainApp.status == .enabled
                         }))
                         Divider()
@@ -265,6 +269,7 @@ struct NotchView: View {
             .help("Claude has no monthly limit. This compares the weekly usage seen by this app with a month of weekly allowances.")
         meter("Session", resets(store.session), store.session?.percent, pace: elapsed(store.session, 5 * 3600))
             .help("The white mark shows how much of the 5-hour session has passed.")
+        if let d = store.duet { meter("Duet", resets(d), d.percent, pace: store.duetWindow.flatMap { elapsed(d, $0) }) }
         if let c = store.credits { meter("Credits", "Extra usage this month", c.percent) }
     }
 

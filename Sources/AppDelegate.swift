@@ -1,8 +1,9 @@
 import AppKit
 import Combine
-import SwiftUI
 import ServiceManagement
+import SwiftUI
 
+/// A borderless panel that can sit over the menu bar and take Escape without activating the app.
 final class NotchPanel: NSPanel {
     var onEscape: () -> Void = {}
     override var canBecomeKey: Bool { true }
@@ -10,6 +11,7 @@ final class NotchPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { onEscape() }
 }
 
+/// Owns the menu bar item and the panel, and redraws the icon when usage changes.
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     let manager = AccountManager(), state = PanelState()
     var store: UsageStore { manager.selected }

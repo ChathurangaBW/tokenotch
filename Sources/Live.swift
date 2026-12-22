@@ -67,13 +67,14 @@ enum LiveFeed {
 /// Adds or removes the `statusLine` entry in Claude Code's settings.
 struct LiveSetup {
     enum Problem: Error {
-        case unreadable, changed, temporaryPath, hooksDisabled
+        case unreadable, changed, temporaryPath, hooksDisabled, lostOriginal
         var message: String {
             switch self {
             case .unreadable: "Claude Code's settings file has an error"
             case .changed: "Settings just changed. Try again."
             case .temporaryPath: "Move Tokenotch to Applications first"
             case .hooksDisabled: "Hooks are disabled in Claude Code settings"
+            case .lostOriginal: "Can't find your original status line, so it was left as it is."
             }
         }
     }
@@ -84,11 +85,20 @@ struct LiveSetup {
 
     private static func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
+    private static let passthrough = "\"$i\" | sh -c "
+    /// The original command inside a wrapper made by `command(wrapping:)`, or nil if it can't be read back.
+    static func unwrap(_ wrapper: String) -> String? {
+        guard let r = wrapper.range(of: passthrough) else { return nil }
+        let q = wrapper[r.upperBound...]
+        guard q.count >= 2, q.first == "'", q.last == "'" else { return nil }
+        return String(q.dropFirst().dropLast()).replacingOccurrences(of: "'\\''", with: "'")
+    }
+
     /// Any existing status line keeps running and keeps its output. If Tokenotch is deleted, the command does nothing extra.
     func command(wrapping old: String?) -> String {
         let b = Self.quote(binary)
         guard let old else { return "[ -x \(b) ] && \(b) --statusline || true" }
-        return "i=$(cat); [ -x \(b) ] && printf %s \"$i\" | \(b) --statusline >/dev/null; printf %s \"$i\" | sh -c \(Self.quote(old))"
+        return "i=$(cat); [ -x \(b) ] && printf %s \"$i\" | \(b) --statusline >/dev/null; printf %s \(Self.passthrough)\(Self.quote(old))"
     }
 
     private func read() throws -> (Data, [String: Any]) {
@@ -109,7 +119,13 @@ struct LiveSetup {
         let fm = FileManager.default
         try fm.createDirectory(at: support, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var old = o["statusLine"] as? [String: Any]
-        if ours(current(o)) { old = savedLine() } else {
+        if ours(current(o)) {
+            // The saved copy can be gone (for example after clearing Application Support), but the
+            // original command is still inside our wrapper.
+            old = try originalLine(o)
+            // Keep the recovered copy so turning Live sync off can put it back.
+            if let old, savedLine() == nil { try JSONSerialization.data(withJSONObject: old).write(to: saved, options: .atomic) }
+        } else {
             // Keep the exact original so it can be put back.
             try data.write(to: support.appendingPathComponent("settings-backup.json"), options: .atomic)
             try? fm.removeItem(at: saved)
@@ -124,13 +140,23 @@ struct LiveSetup {
     func turnOff() throws {
         var (data, o) = try read()
         guard ours(current(o)) else { return }
-        o["statusLine"] = savedLine()
+        let original = try originalLine(o) // refuses, rather than deleting their status line, if it can't be found
+        o["statusLine"] = original
         try write(o, original: data)
         try? FileManager.default.removeItem(at: saved)
     }
 
     /// The app may have moved since Live sync was turned on.
     func repair() { if isOn, let c = (try? read()).flatMap({ current($0.1) }), !binary.contains("/AppTranslocation/"), !c.contains(Self.quote(binary)) { try? turnOn() } }
+
+    /// The status line that was in place before ours: the saved copy, else read back from our wrapper.
+    /// Nil means there was none; throws if there was one that can't be found.
+    private func originalLine(_ o: [String: Any]) throws -> [String: Any]? {
+        if let line = savedLine() { return line }
+        guard let c = current(o), c.contains(Self.passthrough) else { return nil }
+        guard let original = Self.unwrap(c) else { throw Problem.lostOriginal }
+        return (o["statusLine"] as? [String: Any] ?? [:]).merging(["command": original]) { _, new in new }
+    }
 
     private func savedLine() -> [String: Any]? {
         (try? Data(contentsOf: saved)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
