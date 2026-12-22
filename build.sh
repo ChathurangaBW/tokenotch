@@ -20,8 +20,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleIdentifier</key><string>io.github.chathurangabw.tokenotch</string>
 <key>CFBundleName</key><string>Tokenotch</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.3.1</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>1.3.2</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
@@ -33,6 +33,8 @@ if [[ "$1" == --zip ]]; then # package for a GitHub release without installing
   echo "Packaged build/Tokenotch.zip"; exit 0
 fi
 mkdir -p ~/Applications
+pkill -x Tokenotch && { running=1; sleep 1 } || running= # never replace a running copy in place
 ditto "$APP" ~/Applications/"Tokenotch.app"
 touch ~/Applications/"Tokenotch.app" # refresh the Finder icon
+[[ -n $running ]] && open ~/Applications/"Tokenotch.app"
 echo "Installed ~/Applications/Tokenotch.app"

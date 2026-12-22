@@ -67,7 +67,7 @@ Turn on **Live sync with Claude Code** in the gear menu to see new numbers right
 
 - It adds one `statusLine` entry to `~/.claude/settings.json`. Claude Code then passes its [current rate limits](https://code.claude.com/docs/en/statusline) to Tokenotch after each reply.
 - If you already have a status line, it keeps running and looks the same. If not, you get a small one, such as `5h 8% · week 15%`.
-- Turning it off puts your original setting back. A copy of the file from before is kept in `~/Library/Application Support/Tokenotch/settings-backup.json`.
+- Turning it off puts your original setting back. Nothing else in the file changes, not even its layout. A copy of the file from before is kept in `~/Library/Application Support/Tokenotch/settings-backup.json`.
 - It updates while you use Claude Code in a terminal, in folders you have trusted. At other times, Tokenotch uses its regular check.
 
 ## Accounts

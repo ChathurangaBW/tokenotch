@@ -176,6 +176,8 @@ import Combine
         }
         store.signedInAgain()
         select(store)
+        // The browser may have been signed in to a different account than the one being renewed.
+        if stores.contains(where: { $0 !== store && !$0.signedOut && $0.identity == store.identity }) { show("Same account as another one in your list") }
     }
 
     // MARK: Removing
@@ -214,7 +216,7 @@ import Combine
     }
     private func save() { defaults.set(stores.filter { $0.dir != nil }.map(\.id), forKey: "accounts") }
 
-    private func show(_ text: String) {
+    func show(_ text: String) {
         notice = text
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in if self?.notice == text { self?.notice = nil } }
     }

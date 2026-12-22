@@ -37,6 +37,6 @@ for (name, w, h, bar) in screens {
     }
     check("fits \(name) \(Int(w))x\(Int(h))", bad, 0)
 }
-MainActor.assumeIsolated { accountTests(); liveTests(); corruptDataTests() }
+MainActor.assumeIsolated { accountTests(); liveTests(); settingsFuzzTests(); corruptDataTests() }
 print(failures == 0 ? "All tests passed" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

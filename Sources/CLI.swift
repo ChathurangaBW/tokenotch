@@ -6,27 +6,32 @@ import Foundation
     static var path: String?
     private(set) static var searched = false
 
-    static func locate(_ done: @escaping @MainActor () -> Void) {
+    private static var waiting: [@MainActor () -> Void] = []
+
+    nonisolated static var usualPlaces: [String] {
         let home = NSHomeDirectory()
-        let known = ["\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin",
-                     "\(home)/.bun/bin", "\(home)/.volta/bin", "\(home)/.npm-global/bin"].map { $0 + "/claude" }
+        return ["\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin",
+                "\(home)/.bun/bin", "\(home)/.volta/bin", "\(home)/.npm-global/bin"].map { $0 + "/claude" }
+    }
+
+    static func locate(in known: [String] = usualPlaces, timeout: Double = 10, _ done: @escaping @MainActor () -> Void) {
         if path == nil { path = known.first(where: FileManager.default.isExecutableFile) }
         if path != nil { searched = true; return done() }
+        waiting.append(done)
+        guard waiting.count == 1 else { return } // a search is already running
         // Version managers such as nvm add their folder in the shell profile, so ask the login shell.
-        let p = Process(), out = Pipe()
+        let p = Process()
         p.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
         p.arguments = ["-lic", "echo \"@@$(command -v claude)@@\""]
-        p.standardInput = FileHandle.nullDevice; p.standardOutput = out; p.standardError = FileHandle.nullDevice
-        p.terminationHandler = { _ in
-            let text = String(decoding: out.fileHandleForReading.availableData, as: UTF8.self)
+        p.standardInput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        var text = ""
+        let finish: @MainActor (Int32) -> Void = { _ in
             let parts = text.components(separatedBy: "@@")
-            DispatchQueue.main.async { MainActor.assumeIsolated {
-                if parts.count >= 3, FileManager.default.isExecutableFile(atPath: parts[1]) { path = parts[1] }
-                searched = true; done()
-            } }
+            if parts.count >= 3, FileManager.default.isExecutableFile(atPath: parts[1]) { path = parts[1] }
+            searched = true
+            let all = waiting; waiting = []; all.forEach { $0() }
         }
-        do { try p.run() } catch { searched = true; return done() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 10) { if p.isRunning { p.terminate() } }
+        if !launch(p, timeout: timeout, output: { text += $0 }, done: finish) { finish(-1) }
     }
 
     /// `configDir` selects the account: Claude Code keeps a separate login per config folder.
@@ -51,20 +56,41 @@ import Foundation
         p.currentDirectoryURL = work
         p.standardInput = input ?? FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
-        let pipe = output == nil ? nil : Pipe()
+        return launch(p, timeout: timeout, output: output, done: done) ? p : nil
+    }
+
+    /// Calls `done` once the process has ended and all its output has arrived.
+    private static func launch(_ p: Process, timeout: Double, output: (@MainActor (String) -> Void)?, done: @escaping @MainActor (Int32) -> Void) -> Bool {
+        let pipe = output == nil ? nil : Pipe(), ending = Ending(outputEnded: pipe == nil, done: done)
         p.standardOutput = pipe ?? FileHandle.nullDevice
         pipe?.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
-            if d.isEmpty { h.readabilityHandler = nil; return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { output?(String(decoding: d, as: UTF8.self)) } }
+            if d.isEmpty { h.readabilityHandler = nil }
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                if d.isEmpty { ending.outputEnded = true; ending.check() } else { output?(String(decoding: d, as: UTF8.self)) }
+            } }
         }
         p.terminationHandler = { proc in
             let status = proc.terminationStatus
-            // A short wait lets the last output arrive first.
-            DispatchQueue.main.asyncAfter(deadline: .now() + (pipe == nil ? 0 : 0.1)) { MainActor.assumeIsolated { done(status) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { ending.status = status; ending.check() } }
+            // Something it started, such as a browser, can keep the output open; don't wait for that.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { ending.outputEnded = true; ending.check() } }
         }
-        do { try p.run() } catch { return nil }
+        do { try p.run() } catch { pipe?.fileHandleForReading.readabilityHandler = nil; return false }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if p.isRunning { p.terminate() } }
-        return p
+        // Interactive shells ignore the polite request.
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout + 2) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+        return true
+    }
+
+    @MainActor private final class Ending {
+        var outputEnded: Bool, status: Int32?
+        private var done: (@MainActor (Int32) -> Void)?
+        init(outputEnded: Bool, done: @escaping @MainActor (Int32) -> Void) { self.outputEnded = outputEnded; self.done = done }
+        func check() {
+            guard outputEnded, let status, let done else { return }
+            self.done = nil
+            done(status)
+        }
     }
 }

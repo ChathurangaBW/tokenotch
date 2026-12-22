@@ -80,12 +80,93 @@ import Foundation
     try! setup.turnOff()
     let back = try! JSONSerialization.jsonObject(with: Data(text().utf8)) as! NSDictionary
     expect("their status line comes back", back.isEqual(try! JSONSerialization.jsonObject(with: Data(theirs.utf8))))
+
+    // Only the statusLine entry may change, whatever the layout (issue #1)
+    let multi = "{\n  \"model\": \"opus\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"~/.claude/statusline.sh\"\n  },\n  \"env\": {\n    \"FOO\": \"1\"\n  }\n}\n"
+    let entry = "\"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"~/.claude/statusline.sh\"\n  }"
+    let parts = multi.components(separatedBy: entry)
+    try! multi.write(to: file, atomically: true, encoding: .utf8)
+    try! setup.turnOn()
+    expect("a multi-line status line: the rest stays untouched", setup.isOn && text().hasPrefix(parts[0]) && text().hasSuffix(parts[1]))
+    try! setup.turnOn(); try! setup.turnOff()
+    expect("and turning off restores it exactly", text() == multi)
+    try! setup.turnOn(); try! text().replacingOccurrences(of: "opus", with: "sonnet").write(to: file, atomically: true, encoding: .utf8); try! setup.turnOff()
+    expect("a setting changed in between is kept", text() == multi.replacingOccurrences(of: "opus", with: "sonnet"))
+    let layouts = [
+        "{}", "{ }", "{\n}\n", theirs, multi.replacingOccurrences(of: "\n", with: "\r\n"), multi.replacingOccurrences(of: "  ", with: "\t"),
+        "{\n  \"b\": 1,\n  " + entry + "\n}", "{" + entry + "}",
+        "{\"env\": {\"statusLine\": \"no\", \"x\": \"}\\\" \\\"statusLine\\\": {\"}, \"é\": \"日本\", " + entry + ", \"z\": [1, {}]}",
+        "{\"env\": {\"statusLine\": {\"a\": 1}}}",
+    ]
+    for (i, l) in layouts.enumerated() {
+        try! l.write(to: file, atomically: true, encoding: .utf8)
+        try! setup.turnOn(); let on = setup.isOn; try! setup.turnOff()
+        expect("on and off restores layout \(i + 1) exactly", on && text() == l)
+    }
+    // 1.3.1 left files rewritten while on; turning off now undoes that.
+    try! multi.write(to: file, atomically: true, encoding: .utf8); try! setup.turnOn()
+    let rewritten = try! JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: Data(contentsOf: file)), options: [.prettyPrinted, .withoutEscapingSlashes, .sortedKeys])
+    try! rewritten.write(to: file); try! setup.turnOff()
+    expect("a file rewritten by 1.3.1 gets its layout back", text() == multi)
+    for odd in [#"{"statusLine":"x","a":1}"#, #"{"statusLine":{"command":"a"},"statusLine":{"command":"b"}}"#, #"{"status\u004cine":{"command":"a"},"a":1}"#] {
+        try! odd.write(to: file, atomically: true, encoding: .utf8)
+        expect("an entry that can't be edited safely is left alone", (try? setup.turnOn()) == nil && text() == odd)
+    }
+
+    // Losing Tokenotch's own folder must not cost anyone their status line
+    try! theirs.write(to: file, atomically: true, encoding: .utf8); try! setup.turnOn()
+    let mode = try! fm.attributesOfItem(atPath: support.appendingPathComponent("settings-backup.json").path)[.posixPermissions] as? Int
+    expect("the backup is private", mode == 0o600)
+    try! fm.removeItem(at: support)
+    LiveSetup(settings: file, support: support, binary: app.path + "3").repair()
+    expect("a lost folder and a moved app keep their status line", shell("yo") == "it's yo\n" && text().contains("Tokenotch3"))
+    try! fm.removeItem(at: support); try! setup.turnOff()
+    expect("and it still comes back", (try! JSONSerialization.jsonObject(with: Data(text().utf8)) as! NSDictionary).isEqual(try! JSONSerialization.jsonObject(with: Data(theirs.utf8))))
+    try! original.write(to: file, atomically: true, encoding: .utf8); try! setup.turnOn(); try! fm.removeItem(at: support); try! setup.turnOff()
+    expect("without one, turning off just removes ours", text() == original)
+    let own = #"{"statusLine":{"type":"command","command":"~/mine.sh; /Applications/Tokenotch.app/Contents/MacOS/Tokenotch --statusline"}}"#
+    try! own.write(to: file, atomically: true, encoding: .utf8)
+    expect("a hand-written command is left alone", (try? setup.turnOff()) == nil && (try? setup.turnOn()) == nil && text() == own)
+    try! original.write(to: file, atomically: true, encoding: .utf8)
+
     let moved = LiveSetup(settings: file, support: support, binary: "/private/var/folders/x/AppTranslocation/1/Tokenotch.app/Contents/MacOS/Tokenotch")
     expect("refuses a temporary app path", (try? moved.turnOn()) == nil && !moved.isOn)
     try! #"{"disableAllHooks":true}"#.write(to: file, atomically: true, encoding: .utf8)
     expect("explains when hooks are disabled", (try? setup.turnOn()) == nil && !setup.isOn)
     try! "{ broken".write(to: file, atomically: true, encoding: .utf8)
     expect("a broken settings file is left alone", (try? setup.turnOn()) == nil && text() == "{ broken")
+}
+
+/// Random settings files, with the entry in any place and layout: on and off must give back every byte.
+@MainActor func settingsFuzzTests() {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tokenotch-fuzz-\(UUID().uuidString)"), file = tmp.appendingPathComponent("s.json")
+    try! FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let setup = LiveSetup(settings: file, support: tmp.appendingPathComponent("support"), binary: "/A/Tokenotch")
+    func space() -> String { ["", "", " ", "\n  ", "\t", "\r\n", "\n\n"].randomElement()! }
+    func string() -> String { ["\"a\"", "\"\"", "\"statusLine\"", #""\"statusLine\": {""#, #""}\\""#, "\"é日本🙂\"", "\",:]\"", #""\u00e9\/""#].randomElement()! }
+    func value(_ depth: Int) -> String {
+        switch Int.random(in: 0..<(depth > 2 ? 4 : 6)) {
+        case 0: return string()
+        case 1: return ["1", "-2.5e3", "0", "12345678901234"].randomElement()!
+        case 2, 3: return ["true", "false", "null"].randomElement()!
+        case 4: return "[" + space() + (0..<Int.random(in: 0...3)).map { _ in value(depth + 1) }.joined(separator: space() + "," + space()) + space() + "]"
+        default: return object((0..<Int.random(in: 0...3)).map { ("\"k\($0)\"", value(depth + 1)) } + (Bool.random() ? [("\"statusLine\"", value(depth + 1))] : []))
+        }
+    }
+    func object(_ m: [(String, String)]) -> String {
+        "{" + space() + m.map { $0.0 + space() + ":" + space() + $0.1 }.joined(separator: space() + "," + space()) + space() + "}"
+    }
+    var bad: String?
+    for i in 0..<3000 where bad == nil {
+        var members = (0..<Int.random(in: 0...4)).map { ("\"m\($0)\"", value(0)) }
+        if i % 3 != 0 { members.append(("\"statusLine\"", object([("\"type\"", "\"command\""), ("\"command\"", string()), ("\"padding\"", value(1))]))) }
+        let text = space() + object(members.shuffled()) + space()
+        try! Data(text.utf8).write(to: file)
+        do { try setup.turnOn(); let on = setup.isOn; try setup.turnOff(); let after = try Data(contentsOf: file); if !on || after != Data(text.utf8) { bad = text } } catch { bad = "\(error): \(text)" }
+    }
+    if let bad { print("     failing file:", bad) }
+    check("3000 random settings files survive on and off", bad == nil ? 1 : 0, 1)
 }
 
 /// Every field replaced by every kind of bad value. Converting to Int traps on overflow, so finishing is the test.

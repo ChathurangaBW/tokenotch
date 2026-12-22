@@ -81,6 +81,30 @@ import Foundation
 
     let closed = Pipe(); try? closed.fileHandleForReading.close()
     try? closed.fileHandleForWriting.write(contentsOf: Data("x".utf8)); expect("late code doesn't crash the app", true)
+    // Running Claude Code and looking for it
+    func script(_ name: String, _ body: String) -> String {
+        let f = tmp.appendingPathComponent(name)
+        try! ("#!/bin/sh\n" + body).write(to: f, atomically: true, encoding: .utf8)
+        try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f.path); return f.path
+    }
+    var out = "", ended = 0
+    ClaudeCLI.path = script("slow", "(sleep 0.4; echo late) &\nexit 0")
+    ClaudeCLI.run(["x"], configDir: nil, output: { out += $0 }) { _ in ended += 1 }
+    expect("waits for output that arrives late", wait { ended > 0 } && out == "late\n")
+    ClaudeCLI.path = script("open", "sleep 20 &\necho hi"); out = ""; let begun = Date()
+    ClaudeCLI.run(["x"], configDir: nil, output: { out += $0 }) { _ in ended += 1 }
+    expect("but not for something left running", wait { ended > 1 } && out == "hi\n" && Date().timeIntervalSince(begun) < 4)
+    let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+    setenv("SHELL", script("noisy", "head -c 200000 /dev/zero | tr '\\0' x; echo \"@@\(cli.path)@@\""), 1)
+    ClaudeCLI.path = nil; var found = 0
+    for _ in 0..<3 { ClaudeCLI.locate(in: []) { found += 1 } }
+    expect("finds Claude Code through a noisy shell profile", wait { found == 3 } && ClaudeCLI.path == cli.path)
+    setenv("SHELL", script("stuck", "trap '' TERM\necho $$ > '\(tmp.path)/pid'\nwhile :; do sleep 0.2; done"), 1)
+    ClaudeCLI.path = nil; found = 0; ClaudeCLI.locate(in: [], timeout: 0.5) { found += 1 }
+    let stuck = wait { found == 1 }, pid = Int32((try? String(contentsOf: tmp.appendingPathComponent("pid"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") ?? 0
+    expect("a stuck shell profile is ended", stuck && ClaudeCLI.path == nil && pid > 0 && kill(pid, 0) != 0)
+    setenv("SHELL", shell, 1)
+
     ClaudeCLI.path = "/nonexistent/claude"
     expect("a moved Claude Code is noticed", ClaudeCLI.run(["x"], configDir: nil, done: { _ in }) == nil && ClaudeCLI.path == nil)
     ClaudeCLI.path = cli.path
@@ -111,6 +135,9 @@ import Foundation
     expect("opening doesn't retry during back-off", !c.mayRefresh(.opened, now: now + 120) && c.mayRefresh(.manual, now: now + 120))
     mode("ok:c"); m.beginSignIn(c)
     expect("signing in again restores it", wait { m.signIn == nil && !c.expired } && m.stores.count == 3)
+
+    mode("ok:b"); m.beginSignIn(c)
+    expect("renewing with another listed account is pointed out", wait { m.signIn == nil } && m.notice?.contains("Same account") == true && m.stores.count == 3)
 
     let dir = c.dir!
     m.remove(c)

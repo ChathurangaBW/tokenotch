@@ -239,8 +239,10 @@ struct NotchView: View {
                         }
                         Toggle("Live sync with Claude Code", isOn: Binding(get: { manager.liveOn }, set: { manager.setLive($0) }))
                         Toggle("Open at login", isOn: Binding(get: { atLogin }, set: { on in
-                            if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+                            do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+                            catch { manager.show("Couldn't change Open at login") }
                             atLogin = SMAppService.mainApp.status == .enabled
+                            if on && SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
                         }))
                         Divider()
                         Button("Quit") { NSApp.terminate(nil) }
@@ -328,6 +330,6 @@ struct NotchView: View {
 
     private func ago(_ d: Date, _ now: Date) -> String {
         let s = max(0, Int(now.timeIntervalSince(d)))
-        return s < 60 ? "\(s)s ago" : s < 3600 ? "\(s / 60)m ago" : "\(s / 3600)h ago"
+        return s < 60 ? "\(s)s ago" : s < 3600 ? "\(s / 60)m ago" : s < 172_800 ? "\(s / 3600)h ago" : "\(s / 86400)d ago"
     }
 }
