@@ -107,7 +107,10 @@ import Foundation
     let lastMember = "{\n  \"model\": \"opus\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"x\"\n  }\n}\n"
     try! lastMember.write(to: file, atomically: true, encoding: .utf8)
     try! setup.turnOn(); try? fm.removeItem(at: support.appendingPathComponent("settings-backup.json")); try! setup.turnOff()
-    expect("a status line that is the last member round-trips", text() == lastMember || (try? JSONSerialization.jsonObject(with: Data(text().utf8)) as? NSDictionary)?.isEqual(try! JSONSerialization.jsonObject(with: Data(lastMember.utf8))) == true)
+    expect("a status line that is the last member round-trips", text().hasPrefix("{\n  \"model\": \"opus\",\n  \"statusLine\": {") && text().hasSuffix("}\n}\n") && !text().contains(" : ")
+           && (try? JSONSerialization.jsonObject(with: Data(text().utf8)) as? NSDictionary)?.isEqual(try! JSONSerialization.jsonObject(with: Data(lastMember.utf8))) == true)
+    try! "{\"statusLine\": \"oops\"}".write(to: file, atomically: true, encoding: .utf8)
+    expect("a status line that isn't an object is left alone", (try? setup.turnOn()) == nil && text() == "{\"statusLine\": \"oops\"}")
     let twice = "{\n  \"statusLine\": {\"type\":\"command\",\"command\":\"a\"},\n  \"statusLine\": {\"type\":\"command\",\"command\":\"b\"}\n}\n"
     try! twice.write(to: file, atomically: true, encoding: .utf8)
     try! setup.turnOn()

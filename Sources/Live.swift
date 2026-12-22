@@ -94,7 +94,8 @@ struct LiveSetup {
         return String(q.dropFirst().dropLast()).replacingOccurrences(of: "'\\''", with: "'")
     }
 
-    /// Any existing status line keeps running and keeps its output. If Tokenotch is deleted, the command does nothing extra.
+    /// The status line command to install. Any existing status line keeps running and keeps its output;
+    /// if Tokenotch is deleted, the command does nothing extra.
     func command(wrapping old: String?) -> String {
         let b = Self.quote(binary)
         guard let old else { return "[ -x \(b) ] && \(b) --statusline || true" }
@@ -109,8 +110,11 @@ struct LiveSetup {
     private func current(_ o: [String: Any]) -> String? { (o["statusLine"] as? [String: Any])?["command"] as? String }
     private func ours(_ c: String?) -> Bool { c?.contains("--statusline") == true && c?.contains("Tokenotch") == true }
 
+    /// Whether the settings file currently runs our status line. Reads the file on every call.
     var isOn: Bool { (try? read()).map { ours(current($0.1)) } ?? false }
 
+    /// Installs our status line, wrapping any existing one, and keeps a backup of the file so it can be put back.
+    /// Also re-points an existing entry at this copy of the app.
     func turnOn() throws {
         // macOS runs a just-downloaded app from a path that disappears later.
         guard !binary.contains("/AppTranslocation/") else { throw Problem.temporaryPath }
@@ -118,6 +122,8 @@ struct LiveSetup {
         guard o["disableAllHooks"] as? Bool != true else { throw Problem.hooksDisabled } // also turns status lines off
         let fm = FileManager.default
         try fm.createDirectory(at: support, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // A status line that isn't an object is invalid; leave the file for the user to fix rather than lose it.
+        if let v = o["statusLine"], !(v is [String: Any]), !(v is NSNull) { throw Problem.unreadable }
         var old = o["statusLine"] as? [String: Any]
         if ours(current(o)) {
             // The saved copy can be gone (for example after clearing Application Support), but the
@@ -127,7 +133,9 @@ struct LiveSetup {
             if let old, savedLine() == nil { try JSONSerialization.data(withJSONObject: old).write(to: saved, options: .atomic) }
         } else {
             // Keep the exact original so it can be put back.
-            try data.write(to: support.appendingPathComponent("settings-backup.json"), options: .atomic)
+            let backup = support.appendingPathComponent("settings-backup.json")
+            try data.write(to: backup, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path) // settings can hold secrets
             try? fm.removeItem(at: saved)
             if let old { try JSONSerialization.data(withJSONObject: old).write(to: saved, options: .atomic) }
         }
@@ -137,6 +145,7 @@ struct LiveSetup {
         try write(o, original: data)
     }
 
+    /// Puts back the status line that was there before, or the whole backed-up file if nothing else has changed since.
     func turnOff() throws {
         var (data, o) = try read()
         guard ours(current(o)) else { return }
@@ -149,7 +158,7 @@ struct LiveSetup {
         try? FileManager.default.removeItem(at: saved)
     }
 
-    /// The app may have moved since Live sync was turned on.
+    /// Points the status line at this copy of the app, which may have moved since Live sync was turned on.
     func repair() { if isOn, let c = (try? read()).flatMap({ current($0.1) }), !binary.contains("/AppTranslocation/"), !c.contains(Self.quote(binary)) { try? turnOn() } }
 
     /// The status line that was in place before ours: the saved copy, else read back from our wrapper.

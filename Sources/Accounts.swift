@@ -43,6 +43,7 @@ import Darwin
         if let id = defaults.string(forKey: "selected"), let s = stores.first(where: { $0.id == id }) { selected = s }
     }
 
+    /// Starts the timers, the live-sample watcher and the first sync. Called once at launch.
     func start() {
         liveSetup.repair(); checkLive()
         stores.forEach { $0.tick() }
@@ -83,6 +84,7 @@ import Darwin
         stores.forEach { $0.apply(samples) }
     }
 
+    /// Turns Live sync on or off from the gear menu, and explains in the panel if Claude Code's settings can't be changed.
     func setLive(_ on: Bool) {
         do { if on { try liveSetup.turnOn() } else { try liveSetup.turnOff() } }
         catch { show((error as? LiveSetup.Problem)?.message ?? "Couldn't change Claude Code's settings file") }
@@ -100,6 +102,9 @@ import Darwin
     /// For the sync button and opening the panel: also notices a Claude Code installed since launch.
     func refresh(_ reason: UsageStore.Reason) {
         guard ClaudeCLI.path != nil else {
+            // Looking runs the user's login shell, so opening the panel repeatedly must not start a search each time.
+            if case .manual = reason {} else { guard Date().timeIntervalSince(lastLocate) > 300 else { return } }
+            lastLocate = Date()
             return ClaudeCLI.locate { self.cliMissing = ClaudeCLI.path == nil; self.selected.refresh(reason) }
         }
         if case .manual = reason, !selected.signedOut, !selected.refreshing, !selected.mayRefresh(.manual) {

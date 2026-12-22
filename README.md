@@ -95,7 +95,7 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 
 ## How it works
 
-- Every 5 minutes, and when you open the dropdown, it runs `claude -p "/usage"`, which makes no model call and uses no tokens. Claude limits how often usage can be checked, so Tokenotch waits longer if a check is refused. With [Live sync](#live-sync), numbers also arrive after each reply.
+- Every 5 minutes for the account you're looking at (15 when Live sync is feeding it, and for your other accounts), and when you open the dropdown, it runs `claude -p "/usage"`, which makes no model call and uses no tokens. Claude limits how often usage can be checked, so Tokenotch waits longer if a check is refused. With [Live sync](#live-sync), numbers also arrive after each reply.
 - It then reads the usage and account details Claude Code stores in `~/.claude.json`, or in the folder of an added account. This file and its format are internal to Claude Code and may change without notice.
 - It does not read your password or login token, and has no analytics or network code of its own.
 
@@ -117,6 +117,7 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 | `Panel.swift`, `Layout.swift` | Dropdown contents and position |
 | `Accounts.swift` | Account list, sign-in, sync schedule |
 | `Usage.swift` | One account's numbers and the monthly estimate |
+| `About.swift` | Version, author and repository details, and the About window |
 | `Live.swift` | Live sync samples and the Claude Code settings entry |
 | `CLI.swift` | Finds and runs Claude Code |
 | `DevTools.swift` | `--open` and `--snapshot <folder>` for development |

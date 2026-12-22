@@ -117,6 +117,7 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
         if let d = defaults.data(forKey: monthKey), let m = try? JSONDecoder().decode(MonthTracker.self, from: d) { month = m }
     }
 
+    /// Runs every 2 seconds: notices Claude opening or closing, limits that reset, and changes to the config file.
     func tick() {
         let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").isEmpty
         if running != claudeRunning { claudeRunning = running }
@@ -181,6 +182,7 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
 
     func signedInAgain() { expired = false; error = nil; failures = 0; lastTry = nil }
 
+    /// Reads the account and Claude Code's cached usage from the config file.
     func load() {
         guard let data = try? Data(contentsOf: config) else {
             if !signedOut { signedOut = true; account = Account(); identity = ""; clear() }

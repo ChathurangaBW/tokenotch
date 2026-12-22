@@ -4,14 +4,29 @@ import Foundation
 /// this app never sees a password or token.
 @MainActor enum ClaudeCLI {
     static var path: String?
-    private(set) static var searched = false
+    private static var locating = false
+    private static var waiting: [@MainActor () -> Void] = []
 
+    /// Finds the `claude` executable in the usual install folders, then through the login shell,
+    /// and calls `done` on the main actor with ``path`` set, or still nil if it isn't installed.
+    /// Only one search runs at a time; callers that arrive meanwhile share its result.
     static func locate(_ done: @escaping @MainActor () -> Void) {
+        waiting.append(done)
+        guard !locating else { return }
+        locating = true
+        search {
+            locating = false
+            let callbacks = waiting; waiting = []
+            for c in callbacks { c() }
+        }
+    }
+
+    private static func search(_ done: @escaping @MainActor () -> Void) {
         let home = NSHomeDirectory()
         let known = ["\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin",
                      "\(home)/.bun/bin", "\(home)/.volta/bin", "\(home)/.npm-global/bin"].map { $0 + "/claude" }
         if path == nil { path = known.first(where: FileManager.default.isExecutableFile) }
-        if path != nil { searched = true; return done() }
+        if path != nil { return done() }
         // Version managers such as nvm add their folder in the shell profile, so ask the login shell.
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
@@ -23,7 +38,7 @@ import Foundation
             let parts = String(decoding: data, as: UTF8.self).components(separatedBy: "@@")
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 if parts.count >= 3, FileManager.default.isExecutableFile(atPath: parts[1]) { path = parts[1] }
-                searched = true; done()
+                done()
             } }
         }
         // Read as it arrives: a chatty profile fills the pipe and would otherwise stall the shell.
@@ -35,7 +50,7 @@ import Foundation
         p.terminationHandler = { _ in
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) { out.fileHandleForReading.readabilityHandler = nil; finish() }
         }
-        do { try p.run() } catch { out.fileHandleForReading.readabilityHandler = nil; searched = true; return done() }
+        do { try p.run() } catch { out.fileHandleForReading.readabilityHandler = nil; return done() }
         // An interactive shell ignores SIGTERM, so a hung profile needs SIGKILL.
         DispatchQueue.global().asyncAfter(deadline: .now() + 10) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
     }
@@ -82,7 +97,7 @@ import Foundation
             // A child that kept the pipe open must not hold things up for ever.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { pipe?.fileHandleForReading.readabilityHandler = nil; gate.eof = true; finish() } }
         }
-        do { try p.run() } catch { return nil }
+        do { try p.run() } catch { pipe?.fileHandleForReading.readabilityHandler = nil; return nil }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if p.isRunning { p.terminate() } }
         return p
     }
