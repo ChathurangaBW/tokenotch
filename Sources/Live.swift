@@ -142,7 +142,10 @@ struct LiveSetup {
         guard ours(current(o)) else { return }
         let original = try originalLine(o) // refuses, rather than deleting their status line, if it can't be found
         o["statusLine"] = original
-        try write(o, original: data)
+        // If nothing else changed since Live sync was turned on, put back the exact original file.
+        let backup = try? Data(contentsOf: support.appendingPathComponent("settings-backup.json"))
+        let exact = backup.flatMap { b in (try? JSONSerialization.jsonObject(with: b) as? NSDictionary)?.isEqual(o as NSDictionary) == true ? b : nil }
+        try write(o, original: data, replacement: exact)
         try? FileManager.default.removeItem(at: saved)
     }
 
@@ -162,10 +165,10 @@ struct LiveSetup {
         (try? Data(contentsOf: saved)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     }
 
-    private func write(_ o: [String: Any], original: Data) throws {
+    private func write(_ o: [String: Any], original: Data, replacement: Data? = nil) throws {
         // Someone's settings may be a link into a dotfiles folder; write to the real file.
         let target = settings.resolvingSymlinksInPath()
-        let out = try edited(o, original)
+        let out = try replacement ?? edited(o, original)
         if FileManager.default.fileExists(atPath: target.path), try Data(contentsOf: target) != original { throw Problem.changed }
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         let mode = try? FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions]
@@ -173,26 +176,114 @@ struct LiveSetup {
         if let mode { try? FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: target.path) }
     }
 
-    /// Adds or removes only our own line where possible, leaving the rest of the file exactly as it was.
+    /// Adds, replaces or removes only the `statusLine` member where possible, leaving the rest of the file exactly as it was.
     private func edited(_ o: [String: Any], _ original: Data) throws -> Data {
-        var text = String(decoding: original, as: UTF8.self)
-        if let r = text.range(of: #"\n  "statusLine": \{[^\n]*\},?(?=\n)"#, options: .regularExpression) { text.removeSubrange(r) }
-        func same(_ t: String) -> Bool {
-            (try? JSONSerialization.jsonObject(with: Data(t.utf8)) as? NSDictionary)?.isEqual(o as NSDictionary) == true
+        var bytes = Array(original)
+        func same(_ b: [UInt8]) -> Bool {
+            (try? JSONSerialization.jsonObject(with: Data(b)) as? NSDictionary)?.isEqual(o as NSDictionary) == true
         }
-        if !text.contains("\"statusLine\"") {
-            guard let line = o["statusLine"] else { if same(text) { return Data(text.utf8) }; return try pretty(o) }
-            if let brace = text.firstIndex(of: "{") {
-                let json = String(decoding: try JSONSerialization.data(withJSONObject: line, options: [.withoutEscapingSlashes, .sortedKeys]), as: UTF8.self)
-                let rest = text[text.index(after: brace)...]
-                let t = text[...brace] + "\n  \"statusLine\": \(json)" + (rest.drop(while: \.isWhitespace).first == "}" ? "\n" : ",") + rest
-                if same(String(t)) { return Data(t.utf8) }
+        let member = JSONSpan.member("statusLine", in: bytes)
+        // Claude Code keeps the last of two repeated keys and an escaped key is invisible to the scanner;
+        // in either case splicing would edit the wrong copy, so rewrite the file instead.
+        let hadKey = (try? JSONSerialization.jsonObject(with: original) as? [String: Any])?["statusLine"] != nil
+        if let member, JSONSpan.member("statusLine", in: bytes, after: member.valueEnd) != nil { return try pretty(o) }
+        if member == nil, hadKey { return try pretty(o) }
+        if let line = o["statusLine"] {
+            let json = Array(try JSONSerialization.data(withJSONObject: line, options: [.withoutEscapingSlashes, .sortedKeys]))
+            if let member {
+                bytes.replaceSubrange(member.valueStart..<member.valueEnd, with: json)
+            } else if let brace = bytes.firstIndex(of: UInt8(ascii: "{")) {
+                let after = bytes[(brace + 1)...].first(where: { !JSONSpan.isSpace($0) })
+                let tail = after == UInt8(ascii: "}") ? "\n" : ","
+                bytes.insert(contentsOf: Array(("\n  \"statusLine\": ").utf8) + json + Array(tail.utf8), at: brace + 1)
             }
+        } else if let member {
+            bytes.removeSubrange(JSONSpan.removal(of: member, in: bytes))
         }
-        return try pretty(o)
+        return same(bytes) ? Data(bytes) : try pretty(o)
     }
 
     private func pretty(_ o: [String: Any]) throws -> Data {
         return try JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .withoutEscapingSlashes, .sortedKeys])
+    }
+}
+
+/// Finds a top-level member of a JSON object in its raw bytes, so it can be edited without reformatting the file.
+enum JSONSpan {
+    struct Member { var start: Int, valueStart: Int, valueEnd: Int }
+
+    static func isSpace(_ c: UInt8) -> Bool { c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D }
+
+    /// Index just after the string that starts at `i`.
+    private static func stringEnd(_ b: [UInt8], _ i: Int) -> Int {
+        var j = i + 1
+        while j < b.count {
+            if b[j] == UInt8(ascii: "\\") { j += 2; continue }
+            if b[j] == UInt8(ascii: "\"") { return j + 1 }
+            j += 1
+        }
+        return b.count
+    }
+
+    /// Index just after the value that starts at `i`.
+    private static func valueEnd(_ b: [UInt8], _ i: Int) -> Int {
+        guard i < b.count else { return b.count }
+        if b[i] == UInt8(ascii: "\"") { return stringEnd(b, i) }
+        var depth = 0, j = i
+        while j < b.count {
+            let c = b[j]
+            if c == UInt8(ascii: "\"") { j = stringEnd(b, j); continue }
+            if c == UInt8(ascii: "{") || c == UInt8(ascii: "[") { depth += 1 }
+            else if c == UInt8(ascii: "}") || c == UInt8(ascii: "]") {
+                if depth == 0 { return j }
+                depth -= 1
+                if depth == 0 { return j + 1 }
+            } else if depth == 0 && (c == UInt8(ascii: ",") || isSpace(c)) { return j }
+            j += 1
+        }
+        return b.count
+    }
+
+    /// The member called `key` directly inside the outermost object, or nil.
+    /// With `after`, only looks past that index, which must lie inside the outermost object.
+    static func member(_ key: String, in b: [UInt8], after: Int = 0) -> Member? {
+        let want = Array(key.utf8)
+        var depth = after == 0 ? 0 : 1, i = after
+        while i < b.count {
+            let c = b[i]
+            if c == UInt8(ascii: "\"") {
+                let end = stringEnd(b, i)
+                if depth == 1, end - i - 2 == want.count, Array(b[(i + 1)..<(end - 1)]) == want {
+                    var k = end
+                    while k < b.count, isSpace(b[k]) { k += 1 }
+                    if k < b.count, b[k] == UInt8(ascii: ":") {
+                        var v = k + 1
+                        while v < b.count, isSpace(b[v]) { v += 1 }
+                        return Member(start: i, valueStart: v, valueEnd: valueEnd(b, v))
+                    }
+                }
+                i = end; continue
+            }
+            if c == UInt8(ascii: "{") || c == UInt8(ascii: "[") { depth += 1 }
+            else if c == UInt8(ascii: "}") || c == UInt8(ascii: "]") { depth -= 1 }
+            i += 1
+        }
+        return nil
+    }
+
+    /// The bytes to delete to drop a member, with its line and one separating comma, so the rest stays valid.
+    static func removal(of m: Member, in b: [UInt8]) -> Range<Int> {
+        var start = m.start
+        while start > 0, b[start - 1] == 0x20 || b[start - 1] == 0x09 { start -= 1 }
+        if start > 0, b[start - 1] == 0x0A { start -= 1; if start > 0, b[start - 1] == 0x0D { start -= 1 } }
+        let end = m.valueEnd
+        var k = end
+        while k < b.count, b[k] == 0x20 || b[k] == 0x09 { k += 1 }
+        if k < b.count, b[k] == UInt8(ascii: ",") { return start..<(k + 1) }
+        // Last member: the comma before it goes instead.
+        var p = m.start - 1
+        while p >= 0, isSpace(b[p]) { p -= 1 }
+        if p >= 0, b[p] == UInt8(ascii: ",") { return p..<end }
+        return start..<end
     }
 }

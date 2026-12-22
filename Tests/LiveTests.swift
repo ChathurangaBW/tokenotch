@@ -90,6 +90,29 @@ import Foundation
     try! setup.turnOff()
     let restored = try! JSONSerialization.jsonObject(with: Data(text().utf8)) as! NSDictionary
     expect("turning off after a lost copy still restores it", restored.isEqual(try! JSONSerialization.jsonObject(with: Data(theirs.utf8))))
+
+    // Issue #1: a multi-line status line must not cause the whole file to be rewritten.
+    let multi = "{\n  \"model\": \"opus\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"~/.claude/statusline.sh\"\n  },\n  \"env\": {\n    \"FOO\": \"1\"\n  }\n}\n"
+    try! multi.write(to: file, atomically: true, encoding: .utf8)
+    try! setup.turnOn()
+    let onText = text()
+    expect("a multi-line status line leaves the rest of the file alone",
+           setup.isOn && onText.hasPrefix("{\n  \"model\": \"opus\",\n  \"statusLine\": {") && onText.hasSuffix("  \"env\": {\n    \"FOO\": \"1\"\n  }\n}\n") && !onText.contains(" : "))
+    try! setup.turnOff()
+    expect("turning off gives back the exact file", text() == multi && !setup.isOn)
+    try! setup.turnOn()
+    try? fm.removeItem(at: support.appendingPathComponent("settings-backup.json"))
+    try! setup.turnOff()
+    expect("without the backup, only the status line is touched", text().contains("\"env\": {\n    \"FOO\": \"1\"\n  }") && text().contains("\"model\": \"opus\",\n") && !text().contains(" : "))
+    let lastMember = "{\n  \"model\": \"opus\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"x\"\n  }\n}\n"
+    try! lastMember.write(to: file, atomically: true, encoding: .utf8)
+    try! setup.turnOn(); try? fm.removeItem(at: support.appendingPathComponent("settings-backup.json")); try! setup.turnOff()
+    expect("a status line that is the last member round-trips", text() == lastMember || (try? JSONSerialization.jsonObject(with: Data(text().utf8)) as? NSDictionary)?.isEqual(try! JSONSerialization.jsonObject(with: Data(lastMember.utf8))) == true)
+    let twice = "{\n  \"statusLine\": {\"type\":\"command\",\"command\":\"a\"},\n  \"statusLine\": {\"type\":\"command\",\"command\":\"b\"}\n}\n"
+    try! twice.write(to: file, atomically: true, encoding: .utf8)
+    try! setup.turnOn()
+    expect("a repeated statusLine key can't leave the old one running", text().components(separatedBy: "\"statusLine\"").count == 2 && setup.isOn)
+    try! setup.turnOff()
     let moved = LiveSetup(settings: file, support: support, binary: "/private/var/folders/x/AppTranslocation/1/Tokenotch.app/Contents/MacOS/Tokenotch")
     expect("refuses a temporary app path", (try? moved.turnOn()) == nil && !moved.isOn)
     try! #"{"disableAllHooks":true}"#.write(to: file, atomically: true, encoding: .utf8)
