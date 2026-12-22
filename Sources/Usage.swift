@@ -57,6 +57,7 @@ struct MonthTracker: Codable, Equatable {
     }
 }
 
+/// Claude's ISO 8601 dates, which come both with and without fractional seconds.
 func parseDate(_ v: Any?) -> Date? {
     guard let s = v as? String else { return nil }
     let f = ISO8601DateFormatter()
@@ -69,6 +70,7 @@ func num(_ v: Any?) -> Double? {
     guard let d = (v as? NSNumber)?.doubleValue, d.isFinite, abs(d) < 1e14 else { return nil }
     return d
 }
+/// A percentage from Claude's data, clamped to 0...999 so a bad value can't stretch a bar or overflow.
 func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
 
 /// One account's usage, read from its Claude Code config file and kept fresh by asking the CLI.

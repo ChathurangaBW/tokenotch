@@ -12,6 +12,7 @@ enum AppInfo {
     static var versionLine: String { "Version \(version) (build \(build))" }
 
     /// Opens the standard macOS About window with the author and repository as links.
+    /// Callers close the dropdown first, because it floats above ordinary windows.
     @MainActor static func showAbout() {
         let body = NSMutableParagraphStyle(); body.alignment = .center
         let base: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .paragraphStyle: body,
@@ -21,10 +22,7 @@ enum AppInfo {
         credits.append(NSAttributedString(string: "\n", attributes: base))
         credits.append(NSAttributedString(string: "github.com/ChathurangaBW/tokenotch", attributes: base.merging([.link: repo]) { $1 }))
         credits.append(NSAttributedString(string: "\nUnofficial. Not affiliated with or endorsed by Anthropic.", attributes: base))
-        NSApp.activate(ignoringOtherApps: true)
-        let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+        NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .applicationName: "Tokenotch"])
-        // The dropdown floats above ordinary windows, so lift About over it.
-        for w in NSApp.windows where !before.contains(ObjectIdentifier(w)) { w.level = .init(NSWindow.Level.mainMenu.rawValue + 4) }
     }
 }

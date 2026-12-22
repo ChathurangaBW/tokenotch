@@ -5,6 +5,7 @@ import Darwin
 /// The accounts shown in the app. The first is Claude Code's own login; each added one
 /// has its own Claude Code config folder, so signing in never disturbs the others.
 @MainActor final class AccountManager: ObservableObject {
+    /// A sign-in in progress: the link Claude Code printed, the account it is for, and whether that account is new.
     struct SignIn { var url: URL?; var target: UsageStore; var isNew: Bool }
 
     @Published private(set) var stores: [UsageStore] = []

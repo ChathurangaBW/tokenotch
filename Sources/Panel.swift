@@ -30,6 +30,7 @@ struct Blur: NSViewRepresentable {
     func updateNSView(_ v: NSVisualEffectView, context: Context) {}
 }
 
+/// The panel's backdrop: blur plus a dimming layer, or solid black when Reduce Transparency is on.
 struct PanelBackground: View {
     let open: Bool
     private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -117,6 +118,7 @@ struct Spark: View {
     }
 }
 
+/// Borderless icon button for the panel's footer, highlighted on hover and press.
 struct HoverIcon: ButtonStyle {
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
@@ -126,6 +128,7 @@ struct HoverIcon: ButtonStyle {
     }
 }
 
+/// Capsule button for the sign-in prompts; dims itself when disabled.
 struct PillButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hover = false
@@ -171,6 +174,12 @@ struct NotchView: View {
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .ignoresSafeArea()
+    }
+
+    /// Closes the dropdown, which floats above ordinary windows, and then shows About.
+    private func showAbout() {
+        (NSApp.delegate as? AppDelegate)?.close()
+        AppInfo.showAbout()
     }
 
     private func resets(_ l: Limit?) -> String {
@@ -220,6 +229,12 @@ struct NotchView: View {
                     Button("Use SSO") { manager.beginSignIn(store, sso: true) } } }
                 else { meters }
 
+                Button { showAbout() } label: {
+                    Text(AppInfo.versionLine).font(.system(size: 10, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(.orange).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain).padding(.top, -4).help("About Tokenotch")
+
                 HStack(spacing: 4) {
                     HStack(spacing: 6) {
                         Circle().fill(store.error != nil || manager.notice != nil ? .orange : store.claudeRunning ? .green : .gray).frame(width: 6, height: 6)
@@ -238,7 +253,7 @@ struct NotchView: View {
                         .help("Open Claude").accessibilityLabel("Open Claude")
                     Menu {
                         Text(AppInfo.versionLine)
-                        Button("About Tokenotch…") { AppInfo.showAbout() }
+                        Button("About Tokenotch…") { showAbout() }
                         Button("Tokenotch on GitHub") { NSWorkspace.shared.open(AppInfo.repo) }
                         Divider()
                         Picker("Second menu bar meter", selection: $secondBar) {

@@ -36,7 +36,8 @@ import Foundation
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) { out.fileHandleForReading.readabilityHandler = nil; finish() }
         }
         do { try p.run() } catch { out.fileHandleForReading.readabilityHandler = nil; searched = true; return done() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 10) { if p.isRunning { p.terminate() } }
+        // An interactive shell ignores SIGTERM, so a hung profile needs SIGKILL.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 10) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
     }
 
     /// `configDir` selects the account: Claude Code keeps a separate login per config folder.
