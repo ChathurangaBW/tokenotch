@@ -2,7 +2,10 @@
 
 Claude usage in your Mac menu bar.
 
-<img src="docs/screenshot.png" width="340" alt="Tokenotch dropdown showing weekly, monthly and session usage">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshot.png">
+  <img src="docs/demo.gif" width="440" alt="Tokenotch in the menu bar, opening a dropdown with weekly, monthly and session usage">
+</picture>
 
 Two small bars in the menu bar show your weekly and monthly Claude usage. Click them for a compact dropdown with your plan, reset times, current session and a per-product split.
 

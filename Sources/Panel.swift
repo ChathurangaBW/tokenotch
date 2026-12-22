@@ -3,6 +3,7 @@ import SwiftUI
 import ServiceManagement
 
 let coral = Color(red: 0.85, green: 0.47, blue: 0.34)
+let coralText = Color(red: 0.96, green: 0.64, blue: 0.51) // lighter, for contrast on the blur
 let claudeAppURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop")
 
 /// The spark artwork is read from the installed Claude app, not bundled.
@@ -36,6 +37,37 @@ struct NotchShape: Shape {
     }
 }
 
+/// The system's own behind-window blur, as used by macOS menus and HUDs.
+struct Blur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .hudWindow
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.appearance = NSAppearance(named: .vibrantDark)
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
+struct PanelBackground: View {
+    let shape: NotchShape
+    let open: Bool
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    var body: some View {
+        ZStack {
+            // Shadow around the panel only, so it doesn't darken the blur.
+            shape.fill(.black).shadow(color: .black.opacity(open ? 0.35 : 0), radius: 10, y: 4)
+                .overlay(shape.fill(.black).blendMode(.destinationOut)).compositingGroup()
+            if opaque { shape.fill(.black) } else {
+                Blur().clipShape(shape)
+                shape.fill(.black.opacity(0.5)) // keeps white text readable over bright windows
+            }
+            shape.stroke(.white.opacity(open ? 0.12 : 0), lineWidth: 1)
+        }
+    }
+}
+
 struct Meter: View {
     let title: String, detail: String
     let percent: Double?
@@ -49,14 +81,14 @@ struct Meter: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.system(size: 12, weight: .semibold))
-                Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
                 Spacer(minLength: 8)
                 Text(percent.map { "\(Int($0.rounded()))%" } ?? "–")
                     .font(.system(size: 12, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
             }
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.18))
+                    Capsule().fill(.white.opacity(0.22))
                     Capsule().fill(color).frame(width: open && v > 0 ? max(5, g.size.width * min(v, 100) / 100) : 0)
                     if let pace {
                         Capsule().fill(.white).frame(width: 2, height: 8)
@@ -70,7 +102,7 @@ struct Meter: View {
             .animation(.spring(response: 0.8, dampingFraction: 0.85).delay(0.15), value: open)
             .animation(.spring(response: 0.6), value: v)
             if let caption {
-                Text(caption).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).monospacedDigit()
+                Text(caption).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8)).monospacedDigit()
             }
         }
         .accessibilityElement(children: .combine)
@@ -125,8 +157,7 @@ struct NotchView: View {
         let open = state.open
         ZStack(alignment: .top) {
             // Effects stay on the background only: applied to the text they rasterise and blur it.
-            NotchShape(top: open ? 8 : 0, bottom: open ? 18 : 0).fill(.black)
-                .shadow(color: .black.opacity(open ? 0.4 : 0), radius: 10, y: 4)
+            PanelBackground(shape: NotchShape(top: open ? 8 : 0, bottom: open ? 18 : 0), open: open)
             content
                 .frame(width: 280)
                 .fixedSize(horizontal: false, vertical: true)
@@ -178,10 +209,10 @@ struct NotchView: View {
                         HStack(alignment: .firstTextBaseline) {
                             Text(store.account.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                             Spacer(minLength: 8)
-                            Text(store.account.plan).font(.system(size: 11, weight: .semibold)).foregroundStyle(coral).fixedSize()
+                            Text(store.account.plan).font(.system(size: 11, weight: .semibold)).foregroundStyle(coralText).fixedSize()
                                 .help(store.account.since.map { "Subscribed since " + $0.formatted(.dateTime.month(.wide).year()) } ?? "")
                         }
-                        Text(store.account.email).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                        Text(store.account.email).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
@@ -203,7 +234,7 @@ struct NotchView: View {
                             .help(store.claudeRunning ? "Claude is open" : "Claude is closed")
                         Text(store.error ?? store.fetchedAt.map { "Synced \(ago($0, ctx.date))" } ?? "Syncing…").monospacedDigit()
                     }
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
                     Spacer()
                     Button { store.refresh() } label: {
                         Image(systemName: "arrow.clockwise")
