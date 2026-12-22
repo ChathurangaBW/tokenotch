@@ -1,5 +1,11 @@
 import Foundation
 var failures = 0
+/// Fixed names, emptied first, so test runs don't pile up preference files.
+func cleanDefaults(_ name: String) -> UserDefaults {
+    let d = UserDefaults(suiteName: name)!
+    d.removePersistentDomain(forName: name)
+    return d
+}
 func check(_ n: String, _ a: Double, _ b: Double) { if abs(a - b) > 0.001 { failures += 1; print("FAIL", n, a, b) } else { print("ok  ", n) } }
 let now = parseDate("2026-12-22T04:00:00Z")!, r1 = parseDate("2026-12-24T07:00:00+00:00")!, r2 = r1.addingTimeInterval(7*86400)
 var m = MonthTracker()

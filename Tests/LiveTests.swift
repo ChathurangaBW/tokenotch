@@ -4,7 +4,7 @@ import Foundation
     func expect(_ n: String, _ ok: Bool) { check(n, ok ? 1 : 0, 1) }
     let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("tokenotch-live-\(UUID().uuidString)")
     try! fm.createDirectory(at: tmp, withIntermediateDirectories: true)
-    let suite = "tokenotch-live-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+    let suite = "tokenotch-live", defaults = cleanDefaults(suite)
     defer { try? fm.removeItem(at: tmp); defaults.removePersistentDomain(forName: suite) }
     let config = tmp.appendingPathComponent(".claude.json"), feed = tmp.appendingPathComponent("live"), now = Date()
     let reset5 = Int(now.timeIntervalSince1970) + 9000, reset7 = reset5 + 200_000
@@ -34,7 +34,7 @@ import Foundation
     s.apply([foreign]); expect("another account's live numbers are ignored", s.weekly?.percent == 19)
     cache(2, at: now + 1); s.load(); s.apply(LiveFeed.read(feed)); expect("an early limit reset is not undone", s.weekly?.percent == 2)
     _ = reply("s2", 6, 3, at: now + 2); s.apply(LiveFeed.read(feed)); expect("live continues after the reset", s.weekly?.percent == 3 && s.session?.percent == 6)
-    let d2 = UserDefaults(suiteName: suite + "-2")!; defer { d2.removePersistentDomain(forName: suite + "-2") }
+    let d2 = cleanDefaults(suite + "-2"); defer { d2.removePersistentDomain(forName: suite + "-2") }
     cache(14.8, at: now + 10); let t = UsageStore(id: "default", dir: nil, defaults: d2, config: config); t.load()
     for (i, w) in [15.0, 13, 15, 12, 16].enumerated() { _ = reply("m\(i)", 8, w, at: now + 11 + Double(i)); t.apply(LiveFeed.read(feed)) }
     cache(15.4, at: now + 20); t.load()
@@ -92,7 +92,7 @@ import Foundation
 @MainActor func corruptDataTests() {
     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tokenotch-bad-\(UUID().uuidString)")
     try! FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-    let suite = "tokenotch-bad-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!, f = tmp.appendingPathComponent("c.json")
+    let suite = "tokenotch-bad", defaults = cleanDefaults(suite), f = tmp.appendingPathComponent("c.json")
     defer { try? FileManager.default.removeItem(at: tmp); defaults.removePersistentDomain(forName: suite) }
     let good = ["\"o\"", "\"n\"", "1797914066000", "5", "\"2099-01-01T00:00:00Z\"", "10", "9.5", "3", "{}"]
     let bad = ["null", "-5", "0", "1e300", "-1e300", "99999999999999999999", "\"x\"", "[]", "{}", "true", "\"2026-13-45T99:99:99Z\"", "\"\"", "1.5"]

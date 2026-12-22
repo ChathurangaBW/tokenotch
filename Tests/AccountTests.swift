@@ -4,7 +4,7 @@ import Foundation
     let fm = FileManager.default
     let tmp = fm.temporaryDirectory.appendingPathComponent("tokenotch-tests-\(UUID().uuidString)")
     let root = tmp.appendingPathComponent("accounts"), primary = tmp.appendingPathComponent("primary/.claude.json")
-    let suite = "tokenotch-tests-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+    let suite = "tokenotch-tests", defaults = cleanDefaults(suite)
     defer { try? fm.removeItem(at: tmp); defaults.removePersistentDomain(forName: suite) }
     try! fm.createDirectory(at: primary.deletingLastPathComponent(), withIntermediateDirectories: true)
     let cli = tmp.appendingPathComponent("claude")
