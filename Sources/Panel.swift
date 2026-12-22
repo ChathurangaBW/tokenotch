@@ -19,9 +19,25 @@ let claudeAppURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "c
     let activity = ActivityMonitor()
 }
 
-/// The system's own behind-window blur, as used by macOS menus and HUDs.
-struct Blur: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
+/// The system's own see-through material: Liquid Glass on macOS 26, where the older blur is drawn as flat grey, and that blur before it.
+struct Glass: NSViewRepresentable {
+    static let radius: CGFloat = 18
+    /// Liquid Glass darkens what is behind it by itself, so it needs less dimming.
+    static var isLiquid: Bool {
+        #if canImport(AppKit, _version: 2600)
+        if #available(macOS 26, *) { return true }
+        #endif
+        return false
+    }
+    func makeNSView(context: Context) -> NSView {
+        #if canImport(AppKit, _version: 2600) // needs the macOS 26 SDK
+        if #available(macOS 26, *) {
+            let v = NSGlassEffectView()
+            v.cornerRadius = Self.radius
+            v.appearance = NSAppearance(named: .darkAqua)
+            return v
+        }
+        #endif
         let v = NSVisualEffectView()
         v.material = .hudWindow
         v.blendingMode = .behindWindow
@@ -29,22 +45,22 @@ struct Blur: NSViewRepresentable {
         v.appearance = NSAppearance(named: .vibrantDark)
         return v
     }
-    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ v: NSView, context: Context) {}
 }
 
-/// The panel's backdrop: blur plus a dimming layer, or solid black when Reduce Transparency is on.
+/// The panel's backdrop: glass plus a dimming layer, or solid black when Reduce Transparency is on.
 struct PanelBackground: View {
     let open: Bool
-    private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    private let shape = RoundedRectangle(cornerRadius: Glass.radius, style: .continuous)
     @Environment(\.accessibilityReduceTransparency) private var opaque
     var body: some View {
         ZStack {
-            // Shadow around the panel only, so it doesn't darken the blur.
+            // Shadow around the panel only, so it doesn't darken the glass.
             shape.fill(.black).shadow(color: .black.opacity(open ? 0.35 : 0), radius: 10, y: 4)
                 .overlay(shape.fill(.black).blendMode(.destinationOut)).compositingGroup()
             if opaque { shape.fill(.black) } else {
-                Blur().clipShape(shape)
-                shape.fill(.black.opacity(0.5)) // keeps white text readable over bright windows
+                Glass().clipShape(shape)
+                shape.fill(.black.opacity(Glass.isLiquid ? 0.35 : 0.5)) // keeps white text readable over bright windows
             }
             shape.strokeBorder(.white.opacity(open ? 0.14 : 0), lineWidth: 1)
         }
@@ -233,12 +249,6 @@ struct NotchView: View {
                     Button("Sign In") { manager.beginSignIn(store) }
                     Button("Use SSO") { manager.beginSignIn(store, sso: true) } } }
                 else { meters }
-
-                Button { showAbout() } label: {
-                    Text(AppInfo.versionLine).font(.system(size: 10, weight: .medium)).monospacedDigit()
-                        .foregroundStyle(.orange).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.plain).padding(.top, -4).help("About Tokenotch")
 
                 HStack(spacing: 4) {
                     HStack(spacing: 6) {

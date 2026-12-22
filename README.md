@@ -122,7 +122,7 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 | Sync button | Check usage now, at most once a minute |
 | Open button | Open the Claude app, or claude.ai if it isn't installed |
 | Gear > Second menu bar meter | Your choice is remembered between launches. Show **Monthly** or **Current session** in the lower bar. With **Current session**, a small activity line is drawn over it |
-| Version line | Click the version under the bars to open About |
+| Gear > About Tokenotch | See the version and project details |
 | Gear > Live sync with Claude Code | Update after every Claude Code reply |
 | Gear > Open at login | Start Tokenotch with your Mac |
 
