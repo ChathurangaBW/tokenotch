@@ -16,27 +16,6 @@ let sparkImage: NSImage? = claudeAppURL.flatMap {
     @Published var notch = CGSize(width: 190, height: 32)
 }
 
-/// Notch outline: flares into the screen edge at the top, rounded at the bottom.
-struct NotchShape: Shape {
-    var top: CGFloat, bottom: CGFloat
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { .init(top, bottom) } set { top = newValue.first; bottom = newValue.second }
-    }
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: .init(x: r.minX, y: r.minY))
-        p.addQuadCurve(to: .init(x: r.minX + top, y: r.minY + top), control: .init(x: r.minX + top, y: r.minY))
-        p.addLine(to: .init(x: r.minX + top, y: r.maxY - bottom))
-        p.addQuadCurve(to: .init(x: r.minX + top + bottom, y: r.maxY), control: .init(x: r.minX + top, y: r.maxY))
-        p.addLine(to: .init(x: r.maxX - top - bottom, y: r.maxY))
-        p.addQuadCurve(to: .init(x: r.maxX - top, y: r.maxY - bottom), control: .init(x: r.maxX - top, y: r.maxY))
-        p.addLine(to: .init(x: r.maxX - top, y: r.minY + top))
-        p.addQuadCurve(to: .init(x: r.maxX, y: r.minY), control: .init(x: r.maxX - top, y: r.minY))
-        p.closeSubpath()
-        return p
-    }
-}
-
 /// The system's own behind-window blur, as used by macOS menus and HUDs.
 struct Blur: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
@@ -51,8 +30,8 @@ struct Blur: NSViewRepresentable {
 }
 
 struct PanelBackground: View {
-    let shape: NotchShape
     let open: Bool
+    private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
     @Environment(\.accessibilityReduceTransparency) private var opaque
     var body: some View {
         ZStack {
@@ -63,7 +42,7 @@ struct PanelBackground: View {
                 Blur().clipShape(shape)
                 shape.fill(.black.opacity(0.5)) // keeps white text readable over bright windows
             }
-            shape.stroke(.white.opacity(open ? 0.12 : 0), lineWidth: 1)
+            shape.strokeBorder(.white.opacity(open ? 0.14 : 0), lineWidth: 1)
         }
     }
 }
@@ -157,9 +136,9 @@ struct NotchView: View {
         let open = state.open
         ZStack(alignment: .top) {
             // Effects stay on the background only: applied to the text they rasterise and blur it.
-            PanelBackground(shape: NotchShape(top: open ? 8 : 0, bottom: open ? 18 : 0), open: open)
+            PanelBackground(open: open).opacity(open ? 1 : 0)
             content
-                .frame(width: 280)
+                .frame(width: PanelLayout.panelWidth)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(GeometryReader { g in
                     Color.clear.onAppear { contentHeight = g.size.height }
@@ -167,11 +146,12 @@ struct NotchView: View {
                 })
                 .opacity(open ? 1 : 0)
                 .frame(width: open ? PanelLayout.panelWidth : state.notch.width, height: open ? contentHeight : state.notch.height, alignment: .top)
-                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .frame(width: open ? PanelLayout.panelWidth : state.notch.width + 10, height: open ? contentHeight : state.notch.height, alignment: .top)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.78), value: open)
         .animation(.spring(response: 0.35), value: contentHeight)
+        .padding(.top, PanelLayout.menuBarGap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
