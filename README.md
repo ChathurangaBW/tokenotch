@@ -158,7 +158,13 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 
 ## Contributors
 
-The activity graph, the About window and the "newest copy wins" start-up are by [Todd Dube](https://github.com/todddube). Bug reports and pull requests are welcome.
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/todddube"><img src="https://github.com/todddube.png?size=128" width="64" alt="Todd Dube"><br><b>Todd Dube</b></a><br>Activity graph, About window,<br>newest copy takes over</td>
+  </tr>
+</table>
+
+Bug reports and pull requests are welcome.
 
 ## License
 
