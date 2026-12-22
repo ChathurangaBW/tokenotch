@@ -15,6 +15,8 @@ let sparkImage: NSImage? = claudeAppURL.flatMap {
 @MainActor final class PanelState: ObservableObject {
     @Published var open = false
     @Published var notch = CGSize(width: 190, height: 32)
+    /// Live readings for the activity graph; sampled while the dropdown is open or the menu bar shows the session line.
+    let activity = ActivityMonitor()
 }
 
 /// The system's own behind-window blur, as used by macOS menus and HUDs.
@@ -170,7 +172,8 @@ struct NotchView: View {
         .animation(.spring(response: 0.35), value: contentHeight)
         .padding(.top, PanelLayout.menuBarGap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onChange(of: open) { _, on in if on { atLogin = SMAppService.mainApp.status == .enabled; manager.checkLive() } }
+        .onChange(of: open) { _, on in
+            if on { atLogin = SMAppService.mainApp.status == .enabled; manager.checkLive() } }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .ignoresSafeArea()
@@ -220,6 +223,8 @@ struct NotchView: View {
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
+                ActivityGraph(monitor: state.activity, open: state.open)
+
                 if manager.signIn != nil { signInView }
                 else if manager.cliMissing { prompt("Claude Code isn't installed", "Tokenotch uses it to sign in and read your usage.") {
                     Button("Get Claude Code") { NSWorkspace.shared.open(URL(string: "https://code.claude.com/docs/en/setup")!) } } }

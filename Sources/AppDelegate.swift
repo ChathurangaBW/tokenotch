@@ -13,7 +13,7 @@ final class NotchPanel: NSPanel {
 
 /// Owns the menu bar item and the panel, and redraws the icon when usage changes.
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
-    let manager = AccountManager(), state = PanelState()
+    let manager = AccountManager(primaryConfig: demoConfigFromArguments()), state = PanelState()
     var store: UsageStore { manager.selected }
     var item: NSStatusItem!
     var panel: NotchPanel!
@@ -26,11 +26,22 @@ final class NotchPanel: NSPanel {
     var spin: Timer?
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        // Two copies, such as one from Homebrew and one built here, would show two icons.
+        // Only one copy may run, and the newest version wins: updating replaces the old copy rather than being turned away by it.
         let me = NSRunningApplication.current
-        if let id = Bundle.main.bundleIdentifier,
-           NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0 != me && !$0.isTerminated }) {
-            return NSApp.terminate(nil)
+        if let id = Bundle.main.bundleIdentifier {
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { $0 != me && !$0.isTerminated }
+            let theirs = others.map { app -> SingleInstance.Other in
+                let bundle = app.bundleURL.flatMap { Bundle(url: $0) }
+                let modified = bundle?.executableURL.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
+                let started = SingleInstance.started(pid: app.processIdentifier)
+                return .init(version: SingleInstance.version(bundle?.infoDictionary), launched: started ?? .distantPast,
+                             staleOnDisk: SingleInstance.isStale(executableModified: modified, launched: started))
+            }
+            switch SingleInstance.decide(mine: SingleInstance.version(Bundle.main.infoDictionary), launched: SingleInstance.started(pid: me.processIdentifier) ?? Date(), others: theirs) {
+            case .quit: return NSApp.terminate(nil)
+            case .replaceOthers: Self.retire(others)
+            case .proceed: break
+            }
         }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.autosaveName = "Tokenotch"
@@ -54,6 +65,12 @@ final class NotchPanel: NSPanel {
         manager.objectWillChange.merge(with: NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in }.eraseToAnyPublisher())
             .debounce(for: .milliseconds(50), scheduler: RunLoop.main)
             .sink { [weak self] in self?.draw() }.store(in: &bag)
+        // The activity readings run while the dropdown is open, or all the time if the menu bar shows them.
+        state.$open.sink { [weak self] open in DispatchQueue.main.async { MainActor.assumeIsolated {
+            self?.state.activity.isViewed = open; self?.syncActivity() } } }.store(in: &bag)
+        // The menu bar only changes with each reading if it shows the graph.
+        state.activity.updates.sink { [weak self] in
+            if UserDefaults.standard.string(forKey: "secondBar") == "session" { self?.draw() } }.store(in: &bag)
         manager.start(); draw()
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -69,9 +86,48 @@ final class NotchPanel: NSPanel {
 
     func applicationWillTerminate(_ n: Notification) { manager.cancelSignIn() }
 
+    /// Asks older copies to quit and waits a moment for them to go, forcing any that don't, so only one menu bar item is left.
+    private static func retire(_ old: [NSRunningApplication]) {
+        old.forEach { $0.terminate() }
+        let end = Date().addingTimeInterval(3)
+        while old.contains(where: { !$0.isTerminated }), Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        old.filter { !$0.isTerminated }.forEach { $0.forceTerminate() }
+    }
+
+    /// Starts or stops the activity readings: needed while the dropdown is open, or for the menu bar graph.
+    func syncActivity() {
+        if state.open || UserDefaults.standard.string(forKey: "secondBar") == "session" { state.activity.start() } else { state.activity.stop() }
+    }
+
+    /// How bright a colour looks, 0 (black) to 1 (white).
+    private static func luminance(_ c: NSColor) -> CGFloat {
+        guard let rgb = c.usingColorSpace(.sRGB) else { return 0.5 }
+        return 0.299 * rgb.redComponent + 0.587 * rgb.greenComponent + 0.114 * rgb.blueComponent
+    }
+
+    /// A tiny graph of the last 30 seconds of activity, drawn over the session bar. The line is dark over a light bar
+    /// and light over a dark one, with a thin edge in the opposite shade so it stays readable over the dim track too.
+    private static func drawActivity(_ values: [Double], in rect: NSRect, over fill: NSColor) {
+        guard values.count > 1 else { return }
+        let dark = luminance(fill) > 0.45
+        let line = dark ? NSColor(white: 0.04, alpha: 1) : NSColor(white: 0.98, alpha: 1)
+        let edge = dark ? NSColor.white : NSColor.black
+        let step = rect.width / CGFloat(values.count - 1), path = NSBezierPath()
+        for (i, v) in values.enumerated() {
+            let pt = NSPoint(x: rect.minX + CGFloat(i) * step, y: rect.minY + 0.5 + CGFloat(ActivityRules.level(v)) * (rect.height - 1))
+            if i == 0 { path.move(to: pt) } else { path.line(to: pt) }
+        }
+        path.lineJoinStyle = .round; path.lineCapStyle = .round
+        edge.withAlphaComponent(0.45).setStroke(); path.lineWidth = 2.4; path.stroke()
+        line.setStroke(); path.lineWidth = 1.2; path.stroke()
+    }
+
     func draw() {
         guard let button = item?.button else { return }
         let useSession = UserDefaults.standard.string(forKey: "secondBar") == "session"
+        syncActivity()
+        // The session limit is shared by Claude Code and the Claude app, so the menu bar line adds them together.
+        let recent = state.activity.recent.total.suffix(30).map { $0 }
         let known = store.weekly != nil
         let second = useSession ? store.session?.percent : known ? store.month.percent() : nil
         let rows: [(String, Double?)] = [("W", store.weekly?.percent), (useSession ? "S" : "M", second)]
@@ -82,7 +138,8 @@ final class NotchPanel: NSPanel {
 
         // Setting the image re-fires the appearance observer, so only draw real changes.
         let turn = angle
-        let key = "\(manager.stores.count) \(store.identity) \(turn) \(rows) \(warning) \(critical) \(ink)"
+        let activityKey = useSession ? "\(recent.map { Int($0) })" : ""
+        let key = "\(manager.stores.count) \(store.identity) \(turn) \(rows) \(warning) \(critical) \(ink) \(activityKey)"
         guard key != drawn else { return }
         drawn = key
         // Turn the spark when this account's weekly number changes.
@@ -90,7 +147,8 @@ final class NotchPanel: NSPanel {
         if let last = lastWeekly, last != now { spinIcon() }
         lastWeekly = now
 
-        let img = NSImage(size: .init(width: 108, height: 22), flipped: false) { _ in
+        // Drawn once into a bitmap: a drawing closure would be run again on every repaint of the menu bar.
+        let img = Self.bitmapImage(size: .init(width: 108, height: 22), appearance: button.effectiveAppearance) {
             if let icon {
                 let r = NSRect(x: 0, y: 2, width: 18, height: 18)
                 NSGraphicsContext.saveGraphicsState()
@@ -117,14 +175,34 @@ final class NotchPanel: NSPanel {
                 let t = NSAttributedString(string: row.1.map { "\(Int($0.rounded()))%" } ?? "–", attributes: attrs)
                 t.draw(at: .init(x: (108 - t.size().width).rounded(.down), y: y - 1))
             }
-            return true
+            if useSession { // one line over the session bar
+                let p = second ?? 0
+                let barColor = p >= critical ? NSColor.systemRed : p >= warning ? .systemOrange : ink
+                Self.drawActivity(recent, in: NSRect(x: 34, y: 2.5, width: 40, height: 7), over: barColor)
+            }
         }
         button.image = img
         func spoken(_ p: Double?) -> String { p.map { "\(Int($0.rounded()))%" } ?? "unknown" }
         let label = "Claude usage: weekly \(spoken(rows[0].1)), \(useSession ? "session" : "monthly estimate") \(spoken(second))"
             + (manager.stores.count > 1 ? " (\(store.account.email))" : "")
-        button.setAccessibilityLabel(label)
-        button.toolTip = label
+        if button.toolTip != label { button.setAccessibilityLabel(label); button.toolTip = label }
+    }
+
+    /// Renders `draw` at 2x into a fixed image, using the menu bar's own appearance for dynamic colours.
+    private static func bitmapImage(size: NSSize, appearance: NSAppearance, draw: () -> Void) -> NSImage {
+        let scale: CGFloat = 2
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return NSImage(size: size) }
+        rep.size = size // in points, before the drawing context is made, so drawing uses point coordinates
+        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return NSImage(size: size) }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        appearance.performAsCurrentDrawingAppearance(draw)
+        NSGraphicsContext.restoreGraphicsState()
+        let image = NSImage(size: size)
+        image.addRepresentation(rep)
+        return image
     }
 
     /// One turn of the menu bar spark, when opened or when the numbers change.
@@ -161,14 +239,15 @@ final class NotchPanel: NSPanel {
         DispatchQueue.main.async { self.state.open = true }
         manager.refresh(.opened)
         spinIcon()
-        monitor = monitor ?? NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        // `--pin-open` (development) keeps it open when clicking elsewhere, for measuring and screenshots.
+        if !CommandLine.arguments.contains("--pin-open") { monitor = monitor ?? NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 // The menu bar button toggles by itself.
                 if let f = self.item.button?.window?.frame, f.contains(NSEvent.mouseLocation) { return }
                 self.close()
             }
-        }
+        } }
     }
 
     func close() {

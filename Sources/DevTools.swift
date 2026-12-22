@@ -1,7 +1,8 @@
 import AppKit
 import ServiceManagement
 
-/// Launch options for development: `--open`, and `--snapshot <folder>`, which saves images of the app's own views.
+/// Launch options for development: `--open`, `--pin-open` (don't close when clicking elsewhere), `--fake-activity`, `--demo-config <file>` (read a made-up Claude Code config
+/// instead of the real one, for screenshots) and `--snapshot <folder>`, which saves images of the app's own views.
 extension AppDelegate {
     func runDevTools() {
         if CommandLine.arguments.contains("--open") {
@@ -37,4 +38,10 @@ extension AppDelegate {
         v.cacheDisplay(in: v.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
+}
+
+/// With `--demo-config <file>`, the account shown comes from that file instead of ~/.claude.json.
+func demoConfigFromArguments() -> URL? {
+    guard let i = CommandLine.arguments.firstIndex(of: "--demo-config"), CommandLine.arguments.count > i + 1 else { return nil }
+    return URL(fileURLWithPath: CommandLine.arguments[i + 1])
 }
