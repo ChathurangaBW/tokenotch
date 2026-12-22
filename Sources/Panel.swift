@@ -7,7 +7,7 @@ let coralText = Color(red: 0.96, green: 0.64, blue: 0.51) // lighter, for contra
 let claudeAppURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop")
 
 /// The spark artwork is read from the installed Claude app, not bundled.
-let sparkImage: NSImage? = claudeAppURL.flatMap {
+@MainActor let sparkImage: NSImage? = claudeAppURL.flatMap {
     NSImage(contentsOf: $0.appendingPathComponent("Contents/Resources/TrayIconTemplate@3x.png"))
 } ?? NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)
 

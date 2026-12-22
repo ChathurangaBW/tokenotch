@@ -5,6 +5,7 @@ import Foundation
     expect("the claude command is Claude Code", ActivityRules.kind(name: "claude", path: "/opt/homebrew/bin/claude") == .code)
     expect("the native installer's versioned file is Claude Code", ActivityRules.kind(name: "2.1.99", path: "/Users/x/.local/share/claude/versions/2.1.99") == .code)
     expect("the app and its helpers are the desktop app", ActivityRules.kind(name: "Claude Helper", path: "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper") == .desktop)
+    expect("Chrome's helper doesn't make a closed app look open", ActivityRules.kind(name: "chrome-native-host", path: "/Applications/Claude.app/Contents/Helpers/chrome-native-host") == nil)
     expect("other apps are ignored", ActivityRules.kind(name: "Safari", path: "/Applications/Safari.app/Contents/MacOS/Safari") == nil
            && ActivityRules.kind(name: "Aibo", path: "/Applications/Claude Duet.app/Contents/MacOS/Aibo") == nil
            && ActivityRules.kind(name: "zsh", path: "/bin/zsh") == nil)
@@ -32,18 +33,19 @@ import Foundation
     compile.standardOutput = FileHandle.nullDevice; compile.standardError = FileHandle.nullDevice
     try? compile.run(); compile.waitUntilExit()
 
-    let sampler = ActivitySampler()
+    let sampler = ActivitySampler(), others = ActivitySampler(ignoringChildrenOf: getpid())
     let first = sampler.sample()
     expect("the first reading is only a baseline", first.code == 0 && !first.codeRunning)
     RunLoop.main.run(until: Date().addingTimeInterval(1))
-    let before = sampler.sample()
+    let before = sampler.sample(); _ = others.sample()
     let p = Process(); p.executableURL = busy
     p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
     if compile.terminationStatus == 0, (try? p.run()) != nil {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3)); _ = sampler.sample() // it is picked up
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3)); _ = sampler.sample(); _ = others.sample() // it is picked up
         RunLoop.main.run(until: Date().addingTimeInterval(1.2))
-        let busyNow = sampler.sample()
+        let busyNow = sampler.sample(), withoutOurs = others.sample()
         expect("a busy claude process shows as Claude Code activity", busyNow.codeRunning && busyNow.code > before.code + 30)
+        expect("but not when this app started it", withoutOurs.code < busyNow.code - 30)
         p.terminate(); p.waitUntilExit()
         RunLoop.main.run(until: Date().addingTimeInterval(1))
         expect("and goes away once it exits", sampler.sample().code < busyNow.code - 30)

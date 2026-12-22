@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="docs/icon.png" width="96" alt="Tokenotch icon">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/icon.png">
+  <img src="docs/logo.png" width="112" alt="Tokenotch icon with its two bars filling up">
+</picture>
 
 # Tokenotch
 
@@ -17,7 +20,7 @@
 
 Two small bars in the menu bar show your weekly and monthly Claude usage. Click them for reset times, your current session, a per-product split and your pace.
 
-Unofficial project, not affiliated with or endorsed by Anthropic. Screenshots use made-up accounts.
+Unofficial project, not affiliated with or endorsed by Anthropic. Screenshots use made-up accounts and activity.
 
 <div align="center">
 <table>
@@ -70,8 +73,8 @@ The top of the dropdown has a live graph of what is happening right now. Claude 
 <div align="center">
 <table>
   <tr>
-    <td align="center"><img src="docs/activity-dark.png" width="300" alt="Dropdown with the activity graph on top, macOS dark appearance"><br><b>macOS dark appearance</b></td>
-    <td align="center"><img src="docs/activity-light.png" width="300" alt="Dropdown with the activity graph on top, macOS light appearance"><br><b>macOS light appearance</b></td>
+    <td align="center"><img src="docs/screenshot.png" width="380" alt="Dropdown with the CPU graph above the usage bars, dark desktop"><br><b>On a dark or colourful desktop</b></td>
+    <td align="center"><img src="docs/activity-light.png" width="380" alt="Dropdown with the CPU graph above the usage bars, light desktop"><br><b>On a light desktop</b></td>
   </tr>
 </table>
 </div>
@@ -152,6 +155,10 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 | `Live.swift` | Live sync samples and the Claude Code settings entry |
 | `CLI.swift` | Finds and runs Claude Code |
 | `DevTools.swift` | `--open`, `--pin-open`, `--fake-activity`, `--demo-config <file>` and `--snapshot <folder>` for development |
+
+## Contributors
+
+The activity graph, the About window and the "newest copy wins" start-up are by [Todd Dube](https://github.com/todddube). Bug reports and pull requests are welcome.
 
 ## License
 

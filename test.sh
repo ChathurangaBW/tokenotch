@@ -10,4 +10,9 @@ cleanup() {
   done
 }
 trap cleanup EXIT
+# Older SDKs mark fewer types as safe to share, so check against the oldest one installed here.
+sdk=(/Library/Developer/CommandLineTools/SDKs/MacOSX15.*.sdk(N))
+if [[ -n $sdk ]]; then
+  swiftc -typecheck -sdk $sdk[1] -swift-version 6 -target arm64-apple-macosx14.0 Sources/*.swift
+fi
 build/tests

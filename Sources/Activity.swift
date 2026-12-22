@@ -15,6 +15,8 @@ struct ActivitySample: Equatable {
 enum ActivityRules {
     /// Decides from a process's name and executable path whether it belongs to Claude Code or the Claude app.
     static func kind(name: String, path: String) -> ActivityKind? {
+        // Chrome keeps this helper of its Claude extension running even when the app is closed.
+        if path.hasSuffix("/chrome-native-host") { return nil }
         if path.contains("/Claude.app/") { return .desktop } // the app and all its helper processes
         // Started through a link, a process takes its name from the real file, which the native installer
         // names after the version (`.../claude/versions/2.1.0`), so the folder is matched too.
@@ -38,8 +40,11 @@ final class ActivitySampler {
     private var tracked: [pid_t: Tracked] = [:]
     private var lastAt: UInt64?
     private let ticksToNanos: Double
+    private let ownParent: pid_t?
 
-    init() {
+    /// Claude Code started by `ownParent` isn't counted: Tokenotch's own usage checks are not the user's activity.
+    init(ignoringChildrenOf ownParent: pid_t? = nil) {
+        self.ownParent = ownParent
         var tb = mach_timebase_info_data_t(); mach_timebase_info(&tb)
         ticksToNanos = Double(tb.numer) / Double(max(tb.denom, 1))
     }
@@ -51,12 +56,12 @@ final class ActivitySampler {
         return UInt64(Double(info.pti_total_user + info.pti_total_system) * ticksToNanos)
     }
 
-    /// Start time in microseconds, and whether the process belongs to this user, or nil if it can't be read.
+    /// Start time in microseconds, and whether it is a process of this user to look at, or nil if it can't be read.
     private func owner(_ pid: pid_t) -> (started: UInt64, mine: Bool)? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return (info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec, info.pbi_uid == getuid())
+        return (info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec, info.pbi_uid == getuid() && ownParent.map { pid_t(info.pbi_ppid) != $0 } ?? true)
     }
 
     private func classify(_ pid: pid_t) -> ActivityKind? {
@@ -137,7 +142,7 @@ struct ActivityHistory: Equatable {
     var isViewed = false {
         didSet { if isViewed && !oldValue { history = recent; latest = recentLatest } }
     }
-    private let sampler = ActivitySampler()
+    private let sampler = ActivitySampler(ignoringChildrenOf: getpid())
     private var timer: Timer?
     /// `--fake-activity` draws made-up waves, for screenshots and testing how the graph looks.
     private let fake = CommandLine.arguments.contains("--fake-activity")

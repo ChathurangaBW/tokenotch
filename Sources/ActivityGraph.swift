@@ -29,7 +29,7 @@ struct ActivityGraph: View {
                         .offset(x: reduceMotion ? 0 : -min(1, max(0, ctx.date.timeIntervalSince(monitor.lastAt))) * step)
                 }
             }
-            .frame(height: 58)
+            .frame(height: 30)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.06)))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
