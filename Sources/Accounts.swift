@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Combine
 
 /// The accounts shown in the app. The first is Claude Code's own login; each added one
@@ -16,6 +17,10 @@ import Combine
     private let root: URL
     private var links: [String: AnyCancellable] = [:]
     private var timers: [Timer] = []
+    private var watcher: DispatchSourceFileSystemObject?
+    private var liveChanged: Date?
+    private let liveSetup = LiveSetup()
+    @Published private(set) var liveOn = false
     private var process: Process?
     private var lastLocate = Date.distantPast
     private var input: Pipe?
@@ -37,21 +42,52 @@ import Combine
     }
 
     func start() {
+        liveSetup.repair(); checkLive()
         stores.forEach { $0.tick() }
         ClaudeCLI.locate { self.cliMissing = ClaudeCLI.path == nil; self.removeLeftovers(); self.stores.forEach { $0.refresh(.opened) } }
         // Cheap modification check: shows Claude Code's own updates within 2 seconds.
         timers.append(.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stores.forEach { $0.tick() } } })
+            MainActor.assumeIsolated { self?.stores.forEach { $0.tick() }; self?.readLive() } })
+        watchLive()
         // The account on show syncs every 5 minutes, the others every 15.
         timers.append(.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if ClaudeCLI.path == nil { self.locateAgain() }
-                for s in self.stores { s.refresh(.scheduled(every: s === self.selected ? 300 : 900)) }
+                for s in self.stores { s.refresh(.scheduled(every: s === self.selected && !s.isLive ? 300 : 900)) }
             } })
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.stores.forEach { $0.refresh(.opened) } } }
     }
+
+    /// Reacts the moment Claude Code's status line leaves a new sample.
+    private func watchLive() {
+        try? FileManager.default.createDirectory(at: LiveFeed.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let fd = open(LiveFeed.folder.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let w = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+        w.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.readLive() } }
+        w.setCancelHandler { Darwin.close(fd) }
+        w.resume()
+        watcher = w
+    }
+
+    private func readLive() {
+        // The folder's date changes with every new sample, so this is cheap when nothing happened.
+        let changed = (try? FileManager.default.attributesOfItem(atPath: LiveFeed.folder.path))?[.modificationDate] as? Date
+        guard changed != liveChanged else { return }
+        liveChanged = changed
+        let samples = LiveFeed.read()
+        stores.forEach { $0.apply(samples) }
+    }
+
+    func setLive(_ on: Bool) {
+        do { if on { try liveSetup.turnOn() } else { try liveSetup.turnOff() } }
+        catch { show("Couldn't change Claude Code's settings file") }
+        liveOn = liveSetup.isOn
+        if on && liveOn { show("On. Updates after Claude Code's next reply.") }
+    }
+    func checkLive() { liveOn = liveSetup.isOn }
 
     private func locateAgain() {
         guard Date().timeIntervalSince(lastLocate) > 300 else { return }

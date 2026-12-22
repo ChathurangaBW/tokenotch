@@ -33,8 +33,8 @@ struct MonthTracker: Codable, Equatable {
         let delta: Double
         if let last = lastPercent {
             let sameWindow = abs((reset ?? now).timeIntervalSince(lastReset ?? now)) < 3600
-            // A big fall inside one window means the limit was reset early.
-            delta = (!sameWindow || percent < last - 1) ? percent : max(0, percent - last)
+            // A clear fall inside one window means the limit was reset early; small ones are rounding.
+            delta = (!sameWindow || percent < last - 3) ? percent : max(0, percent - last)
         } else { delta = percent }
         let k = Self.key(now)
         if month != k { month = k; points = 0 }
@@ -93,6 +93,12 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
     private var lastModified: Date?
     private(set) var lastTry: Date?
     private(set) var failures = 0
+    private var cacheStamp: Date?
+    private var checked: (session: Limit?, weekly: Limit?) = (nil, nil)
+    private var live: [LiveSample] = []
+    private var liveAt: Date?
+    /// Live numbers arrived recently, so Claude Code is in use and pushing updates.
+    var isLive: Bool { liveAt.map { Date().timeIntervalSince($0) < 300 } ?? false }
 
     init(id: String, dir: URL?, defaults: UserDefaults, config: URL? = nil) {
         self.id = id; self.dir = dir; self.defaults = defaults
@@ -115,7 +121,44 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
     }
 
     private func clear() {
-        session = nil; weekly = nil; credits = nil; shares = []; fetchedAt = nil
+        session = nil; weekly = nil; credits = nil; shares = []; fetchedAt = nil; cacheStamp = nil; live = []; liveAt = nil; checked = (nil, nil)
+    }
+
+    /// Takes the numbers Claude Code's sessions last received.
+    func apply(_ samples: [LiveSample], now: Date = Date()) {
+        let me = identity.split(separator: "/").first.map(String.init)
+        let mine = samples.filter { $0.account == me }
+        guard !signedOut, mine != live else { return }
+        live = mine
+        showLive(now)
+    }
+
+    /// Combines the last usage check with anything newer from Claude Code. Sessions left open can
+    /// report old numbers, but usage only rises within a window, so the highest is the current one.
+    private func showLive(_ now: Date = Date()) {
+        let newer = live.filter { $0.at > cacheStamp ?? .distantPast }
+        var seen: Date?
+        func merge(_ base: Limit?, _ key: KeyPath<LiveSample, LiveSample.Window?>) -> Limit? {
+            var best = base?.current(now)
+            for s in newer {
+                guard let w = s[keyPath: key], let reset = w.resetsAt, reset > now else { continue }
+                let gap = best?.resetsAt.map { reset.timeIntervalSince($0) } ?? .infinity
+                // Live numbers are whole percents, so allow for rounding when judging "same as shown".
+                guard gap > 60 || (gap > -60 && w.percent > (best?.precise ?? 0) - 1) else { continue }
+                seen = max(seen ?? s.at, s.at)
+                if gap > 60 || w.percent > (best?.precise ?? 0) {
+                    best = Limit(percent: Double(StatusLine.shown(w.percent)), precise: w.percent, resetsAt: reset)
+                }
+            }
+            return best
+        }
+        let newSession = merge(checked.session, \.session), newWeekly = merge(checked.weekly, \.weekly)
+        guard let seen else { return }
+        session = newSession; weekly = newWeekly
+        liveAt = seen; fetchedAt = seen; error = nil; expired = false
+        guard let w = newWeekly, let r = w.resetsAt else { return }
+        month.record(w.precise, reset: r, account: String(identity.prefix { $0 != "/" }), now: now)
+        if !retired { defaults.set(try? JSONEncoder().encode(month), forKey: monthKey) }
     }
 
     func signedInAgain() { expired = false; error = nil; failures = 0; lastTry = nil }
@@ -156,6 +199,7 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         }
         let rawWeekly = limit("seven_day")
         session = limit("five_hour")?.current(); weekly = rawWeekly?.current()
+        checked = (session, weekly)
         let extra = u["extra_usage"] as? [String: Any]
         credits = extra?["is_enabled"] as? Bool == true ? limit("extra_usage") : nil
         if let m = u["meter"] as? [String: Any] { warning = num(m["warning"]) ?? 75; critical = num(m["critical"]) ?? 90 }
@@ -165,7 +209,9 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
             return Share(id: k, name: r["display_name"] as? String ?? k, percentOfLimit: p)
         }
         let stamp = Date(timeIntervalSince1970: ms / 1000)
-        if stamp != fetchedAt {
+        defer { showLive() } // a live update can be newer than this file
+        if stamp != cacheStamp {
+            cacheStamp = stamp
             fetchedAt = stamp
             error = nil
             if let w = rawWeekly {
@@ -194,12 +240,12 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
     /// and this app never sees the login token.
     func refresh(_ reason: Reason) {
         guard !refreshing, !signedOut, !retired, mayRefresh(reason) else { return }
-        let before = fetchedAt
+        let before = cacheStamp
         let started = ClaudeCLI.run(["-p", "/usage", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config",
                                      "--output-format", "json"], configDir: dir) { [self] _ in
             load()
             if signedOut { refreshing = false; return }
-            if let f = fetchedAt, f != before { failures = 0; refreshing = false; error = nil; expired = false; return }
+            if let f = cacheStamp, f != before { failures = 0; refreshing = false; error = nil; expired = false; return }
             failures += 1
             checkLogin()
         }

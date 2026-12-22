@@ -11,7 +11,7 @@
   <img src="docs/demo.gif" width="440" alt="Tokenotch in the menu bar, opening a dropdown with weekly, monthly and session usage">
 </picture>
 
-[Download](https://github.com/ChathurangaBW/tokenotch/releases/latest) · [Install](#install) · [Accounts](#accounts) · [How it works](#how-it-works)
+[Download](https://github.com/ChathurangaBW/tokenotch/releases/latest) · [Install](#install) · [Live sync](#live-sync) · [Accounts](#accounts) · [How it works](#how-it-works)
 
 </div>
 
@@ -61,6 +61,15 @@ open ~/Applications/Tokenotch.app
 
 The app registers itself to open at login. Turn that off from the gear menu.
 
+## Live sync
+
+Turn on **Live sync with Claude Code** in the gear menu to see new numbers right after each Claude Code reply, with no extra requests to Claude. It is off by default.
+
+- It adds one `statusLine` entry to `~/.claude/settings.json`. Claude Code then passes its [current rate limits](https://code.claude.com/docs/en/statusline) to Tokenotch after each reply.
+- If you already have a status line, it keeps running and looks the same. If not, you get a small one, such as `5h 8% · week 15%`.
+- Turning it off puts your original setting back. A copy of the file from before is kept in `~/Library/Application Support/Tokenotch/settings-backup.json`.
+- It updates while you use Claude Code in a terminal, in folders you have trusted. At other times, Tokenotch uses its regular check.
+
 ## Accounts
 
 Tokenotch starts with the account Claude Code is signed in to. Click the name in the dropdown to switch accounts, or choose **Add Account** to sign in to another with a Claude subscription or single sign-on (SSO).
@@ -71,7 +80,7 @@ Tokenotch starts with the account Claude Code is signed in to. Click the name in
 - Switching accounts changes what Tokenotch shows. It does not change the account Claude Code uses.
 - API (Console) accounts are not supported, because they have no plan limits to show.
 
-To uninstall, remove any added accounts first, turn off **Open at login**, quit, then delete the app.
+To uninstall, turn off **Live sync** and **Open at login**, remove any added accounts, quit, then delete the app.
 
 ## Options
 
@@ -81,11 +90,12 @@ To uninstall, remove any added accounts first, turn off **Open at login**, quit,
 | Sync button | Check usage now, at most once a minute |
 | Open button | Open the Claude app, or claude.ai if it isn't installed |
 | Gear > Second menu bar meter | Show **Monthly** or **Current session** in the lower bar |
+| Gear > Live sync with Claude Code | Update after every Claude Code reply |
 | Gear > Open at login | Start Tokenotch with your Mac |
 
 ## How it works
 
-- Every 5 minutes, and when you open the dropdown, it runs `claude -p "/usage"`, which makes no model call and uses no tokens. Claude limits how often usage can be checked, so Tokenotch waits longer if a check is refused. Changes Claude Code makes itself show up within seconds.
+- Every 5 minutes, and when you open the dropdown, it runs `claude -p "/usage"`, which makes no model call and uses no tokens. Claude limits how often usage can be checked, so Tokenotch waits longer if a check is refused. With [Live sync](#live-sync), numbers also arrive after each reply.
 - It then reads the usage and account details Claude Code stores in `~/.claude.json`, or in the folder of an added account. This file and its format are internal to Claude Code and may change without notice.
 - It does not read your password or login token, and has no analytics or network code of its own.
 

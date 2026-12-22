@@ -164,7 +164,7 @@ struct NotchView: View {
         .animation(.spring(response: 0.35), value: contentHeight)
         .padding(.top, PanelLayout.menuBarGap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onChange(of: open) { _, on in if on { atLogin = SMAppService.mainApp.status == .enabled } }
+        .onChange(of: open) { _, on in if on { atLogin = SMAppService.mainApp.status == .enabled; manager.checkLive() } }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .ignoresSafeArea()
@@ -237,6 +237,7 @@ struct NotchView: View {
                         Picker("Second menu bar meter", selection: $secondBar) {
                             Text("Monthly").tag("month"); Text("Current session").tag("session")
                         }
+                        Toggle("Live sync with Claude Code", isOn: Binding(get: { manager.liveOn }, set: { manager.setLive($0) }))
                         Toggle("Open at login", isOn: Binding(get: { atLogin }, set: { on in
                             if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
                             atLogin = SMAppService.mainApp.status == .enabled
@@ -270,7 +271,7 @@ struct NotchView: View {
     private func status(_ now: Date) -> String {
         if manager.signIn != nil { return "Waiting for sign-in" }
         if manager.cliMissing || store.signedOut || store.expired { return "Not syncing" }
-        return store.fetchedAt.map { "Synced \(ago($0, now))" } ?? "Syncing…"
+        return store.fetchedAt.map { (store.isLive ? "Live · " : "Synced ") + ago($0, now) } ?? "Syncing…"
     }
 
     private func label(_ s: UsageStore) -> String {
