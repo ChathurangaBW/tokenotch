@@ -40,16 +40,6 @@ import Foundation
     expect("reads account and usage", !first.signedOut && first.account.plan == "Claude Pro" && first.weekly?.percent == 12)
     expect("shows Claude's own rounded number, tracks the precise one", first.weekly?.percent == 12 && first.month.points == 11.2)
     expect("missing session is empty, credits and split shown", first.session == nil && first.credits?.percent == 7 && first.shares.count == 1)
-    expect("no Duet unless detected", first.duet == nil)
-    let duetTop = try! JSONSerialization.jsonObject(with: Data(#"{"claude_duet":{"utilization":40,"utilization_precise":39.2,"resets_at":"2099-01-01T00:00:00Z"}}"#.utf8)) as! [String: Any]
-    let duetList = try! JSONSerialization.jsonObject(with: Data(#"{"limits":[{"kind":"session","percent":5},{"kind":"weekly_scoped","percent":12,"percent_precise":11.5,"scope":{"model":{"display_name":"Claude Duet"}}}]}"#.utf8)) as! [String: Any]
-    expect("finds a Duet entry by name", UsageStore.findDuet(in: duetTop)?.limit.percent == 40 && UsageStore.findDuet(in: duetList)?.limit.precise == 11.5)
-    expect("Duet window comes from the data", UsageStore.findDuet(in: duetList)?.window == 7 * 86400 && UsageStore.findDuet(in: duetTop)?.window == nil)
-    expect("ignores other limits", UsageStore.findDuet(in: ["limits": [["kind": "session", "percent": 5]], "seven_day": ["utilization": 3]]) == nil)
-    write(primaryJSON(account: "p", cache: "p").replacingOccurrences(of: #""extra_usage""#, with: #""claude_duet":{"utilization":40,"resets_at":"\#(reset)"},"extra_usage""#)); first.load()
-    expect("Duet is read from the file", first.duet?.percent == 40)
-    write("{}"); first.load(); expect("signing out clears Duet", first.duet == nil)
-    write(primaryJSON(account: "p", cache: "p")); first.load()
     write("{\"oauthAcc"); first.load(); expect("half-written file keeps last numbers", first.weekly?.percent == 12)
     write(primaryJSON(account: "q", cache: "p")); first.load(); expect("other account's numbers are not shown", first.weekly == nil)
     write("{}"); first.load(); expect("signing out clears the numbers", first.signedOut && first.weekly == nil && first.account.email.isEmpty)

@@ -288,7 +288,6 @@ struct NotchView: View {
             .help("Claude has no monthly limit. This compares the weekly usage seen by this app with a month of weekly allowances.")
         meter("Session", resets(store.session), store.session?.percent, pace: elapsed(store.session, 5 * 3600))
             .help("The white mark shows how much of the 5-hour session has passed.")
-        if let d = store.duet { meter("Duet", resets(d), d.percent, pace: store.duetWindow.flatMap { elapsed(d, $0) }) }
         if let c = store.credits { meter("Credits", "Extra usage this month", c.percent) }
     }
 
