@@ -24,6 +24,12 @@ final class NotchPanel: NSPanel {
     var spin: Timer?
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        // Two copies, such as one from Homebrew and one built here, would show two icons.
+        let me = NSRunningApplication.current
+        if let id = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0 != me && !$0.isTerminated }) {
+            return NSApp.terminate(nil)
+        }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.autosaveName = "Tokenotch"
         item.button?.target = self
@@ -48,7 +54,11 @@ final class NotchPanel: NSPanel {
             .sink { [weak self] in self?.draw() }.store(in: &bag)
         manager.start(); draw()
 
-        if !UserDefaults.standard.bool(forKey: "didSetLogin") {
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() } } // its position belongs to the old layout
+
+        // macOS runs a just-downloaded app from a temporary path; wait until it is in Applications.
+        if !UserDefaults.standard.bool(forKey: "didSetLogin"), !Bundle.main.bundlePath.contains("/AppTranslocation/") {
             do { try SMAppService.mainApp.register(); UserDefaults.standard.set(true, forKey: "didSetLogin") }
             catch { NSLog("Open at login failed: \(error)") }
         }

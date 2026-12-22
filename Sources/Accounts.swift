@@ -17,6 +17,7 @@ import Combine
     private var links: [String: AnyCancellable] = [:]
     private var timers: [Timer] = []
     private var process: Process?
+    private var lastLocate = Date.distantPast
     private var input: Pipe?
 
     nonisolated static let supportDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -45,10 +46,17 @@ import Combine
         timers.append(.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if ClaudeCLI.path == nil { self.locateAgain() }
                 for s in self.stores { s.refresh(.scheduled(every: s === self.selected ? 300 : 900)) }
             } })
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.stores.forEach { $0.refresh(.opened) } } }
+    }
+
+    private func locateAgain() {
+        guard Date().timeIntervalSince(lastLocate) > 300 else { return }
+        lastLocate = Date()
+        ClaudeCLI.locate { self.cliMissing = ClaudeCLI.path == nil }
     }
 
     /// For the sync button and opening the panel: also notices a Claude Code installed since launch.

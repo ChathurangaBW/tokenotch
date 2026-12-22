@@ -5,6 +5,11 @@ struct Limit: Equatable {
     var percent: Double         // the whole number Claude itself shows (it rounds up)
     var precise: Double         // unrounded, for adding up the month
     var resetsAt: Date?
+    /// Once the reset time passes the old number no longer applies.
+    func current(_ now: Date = Date()) -> Limit {
+        guard let r = resetsAt, r <= now else { return self }
+        return Limit(percent: 0, precise: 0, resetsAt: nil)
+    }
 }
 struct Share: Equatable, Identifiable { var id: String; var name: String; var percentOfLimit: Double }
 struct Account: Equatable { var name = "Claude user"; var email = ""; var plan = "Claude"; var since: Date? }
@@ -38,7 +43,12 @@ struct MonthTracker: Codable, Equatable {
         if let last = lastPercent, delta == 0 { lastPercent = max(last, percent) } else { lastPercent = percent }
         lastReset = reset
     }
+    /// Start of the period the estimate covers.
+    func since(now: Date = Date()) -> Date {
+        max(trackedSince, Calendar.current.dateInterval(of: .month, for: now)?.start ?? trackedSince)
+    }
     func percent(now: Date = Date()) -> Double {
+        guard month == Self.key(now) else { return 0 } // nothing recorded yet this month
         let days = Double(Calendar.current.range(of: .day, in: .month, for: now)?.count ?? 30)
         return min(100, points / (days / 7))
     }
@@ -94,6 +104,9 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").isEmpty
         if running != claudeRunning { claudeRunning = running }
         let m = (try? FileManager.default.attributesOfItem(atPath: config.path))?[.modificationDate] as? Date
+        // A limit just reset: redraw now and fetch the new window.
+        let ended = [session, weekly].contains { ($0?.resetsAt).map { $0 <= Date() } ?? false }
+        if ended { session = session?.current(); weekly = weekly?.current(); refresh(.opened) }
         guard m != lastModified || m == nil else { return }
         lastModified = m
         let was = signedOut
@@ -141,7 +154,8 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
             guard let d = u[k] as? [String: Any], let p = num(d["utilization"]) ?? num(d["utilization_precise"])?.rounded(.up) else { return nil }
             return Limit(percent: p, precise: num(d["utilization_precise"]) ?? p, resetsAt: parseDate(d["resets_at"]))
         }
-        session = limit("five_hour"); weekly = limit("seven_day")
+        let rawWeekly = limit("seven_day")
+        session = limit("five_hour")?.current(); weekly = rawWeekly?.current()
         let extra = u["extra_usage"] as? [String: Any]
         credits = extra?["is_enabled"] as? Bool == true ? limit("extra_usage") : nil
         if let m = u["meter"] as? [String: Any] { warning = num(m["warning"]) ?? 75; critical = num(m["critical"]) ?? 90 }
@@ -154,7 +168,7 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         if stamp != fetchedAt {
             fetchedAt = stamp
             error = nil
-            if let w = weekly {
+            if let w = rawWeekly {
                 month.record(w.precise, reset: w.resetsAt, account: id)
                 if !retired { defaults.set(try? JSONEncoder().encode(month), forKey: monthKey) }
             }

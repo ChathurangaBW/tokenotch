@@ -19,7 +19,15 @@ Unofficial project, not affiliated with or endorsed by Anthropic.
 
 ## Install
 
-**Download:** get `Tokenotch.zip` from [Releases](https://github.com/ChathurangaBW/tokenotch/releases), unzip it and move the app to Applications. It is not notarized by Apple, so macOS blocks the first launch. To allow it, open System Settings > Privacy & Security and choose **Open Anyway**.
+**Homebrew:**
+
+```sh
+brew install --cask chathurangabw/tap/tokenotch
+```
+
+**Or download:** get `Tokenotch.zip` from [Releases](https://github.com/ChathurangaBW/tokenotch/releases), unzip it and move the app to Applications.
+
+Either way, the app is not notarized by Apple, so macOS blocks the first launch. To allow it, open System Settings > Privacy & Security and choose **Open Anyway**.
 
 **Or build it yourself** (needs the Xcode Command Line Tools, `xcode-select --install`):
 

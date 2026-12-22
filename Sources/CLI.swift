@@ -34,7 +34,10 @@ import Foundation
     static func run(_ args: [String], configDir: URL?, input: Pipe? = nil, timeout: Double = 30,
                     output: (@MainActor (String) -> Void)? = nil,
                     done: @escaping @MainActor (Int32) -> Void) -> Process? {
+        // Forget a path that has gone, for example after a Node version change, so it is looked up again.
+        if let old = path, !FileManager.default.isExecutableFile(atPath: old) { self.path = nil }
         guard let path else { return nil }
+        signal(SIGPIPE, SIG_IGN) // writing to a sign-in that just ended must not kill the app
         let home = NSHomeDirectory(), p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args

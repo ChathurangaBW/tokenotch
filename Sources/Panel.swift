@@ -164,6 +164,7 @@ struct NotchView: View {
         .animation(.spring(response: 0.35), value: contentHeight)
         .padding(.top, PanelLayout.menuBarGap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onChange(of: open) { _, on in if on { atLogin = SMAppService.mainApp.status == .enabled } }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .ignoresSafeArea()
@@ -258,7 +259,7 @@ struct NotchView: View {
                 : store.shares.map { "\($0.name) \(Int($0.percentOfLimit))%" }.joined(separator: "  ·  "),
               pace: elapsed(store.weekly, 7 * 86400))
             .help("The white mark shows how much of the week has passed.")
-        meter("Monthly", "Estimate since \(store.month.trackedSince.formatted(.dateTime.month(.abbreviated).day()))",
+        meter("Monthly", "Estimate since \(store.month.since().formatted(.dateTime.month(.abbreviated).day()))",
               store.weekly == nil ? nil : store.month.percent(), pace: monthElapsed)
             .help("Claude has no monthly limit. This compares the weekly usage seen by this app with a month of weekly allowances.")
         meter("Session", resets(store.session), store.session?.percent, pace: elapsed(store.session, 5 * 3600))

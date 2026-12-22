@@ -45,6 +45,15 @@ import Foundation
     write("{}"); first.load(); expect("signing out clears the numbers", first.signedOut && first.weekly == nil && first.account.email.isEmpty)
     write(primaryJSON(account: "p", cache: "p")); first.load()
 
+    // Resets, new months and closed pipes
+    let past = Date().addingTimeInterval(-60)
+    expect("ended window shows 0", Limit(percent: 90, precise: 90, resetsAt: past).current().percent == 0)
+    expect("running window is kept", Limit(percent: 90, precise: 90, resetsAt: Date().addingTimeInterval(60)).current().percent == 90)
+    var old = MonthTracker(); let dec = parseDate("2026-12-28T10:00:00Z")!, jan = parseDate("2027-01-09T10:00:00Z")!
+    old.record(60, reset: dec + 86400, account: "a", now: dec); old.trackedSince = dec
+    expect("new month starts at 0", old.percent(now: jan) == 0 && old.percent(now: dec) > 0)
+    expect("new month is dated from its first day", Calendar.current.component(.day, from: old.since(now: jan)) == 1)
+
     // Adding
     mode("ok:b"); m.beginSignIn(); expect("sign-in shows as pending", m.signIn != nil)
     expect("adds an account", wait { m.signIn == nil } && m.stores.count == 2 && m.selected.account.email == "b@example.com")
@@ -70,6 +79,12 @@ import Foundation
     m.beginSignIn(); _ = wait { m.signIn?.url != nil }; m.cancelSignIn()
     expect("cancel cleans up", m.signIn == nil && wait { folders() == 2 } && m.stores.count == 3)
 
+    let closed = Pipe(); try? closed.fileHandleForReading.close()
+    try? closed.fileHandleForWriting.write(contentsOf: Data("x".utf8)); expect("late code doesn't crash the app", true)
+    ClaudeCLI.path = "/nonexistent/claude"
+    expect("a moved Claude Code is noticed", ClaudeCLI.run(["x"], configDir: nil, done: { _ in }) == nil && ClaudeCLI.path == nil)
+    ClaudeCLI.path = cli.path
+
     // Remembering, expiry and removal
     let again = make()
     again.stores.forEach { $0.load() }
@@ -84,9 +99,9 @@ import Foundation
     _ = wait { !m.selected.refreshing }
     mode("expired")
     let c = m.selected, file = c.dir!.appendingPathComponent(".claude.json")
-    var old = try! String(contentsOf: file, encoding: .utf8)
-    old = old.replacingOccurrences(of: #""fetchedAtMs":\d+"#, with: "\"fetchedAtMs\":1000", options: .regularExpression)
-    try! old.write(to: file, atomically: true, encoding: .utf8)
+    var saved = try! String(contentsOf: file, encoding: .utf8)
+    saved = saved.replacingOccurrences(of: #""fetchedAtMs":\d+"#, with: "\"fetchedAtMs\":1000", options: .regularExpression)
+    try! saved.write(to: file, atomically: true, encoding: .utf8)
     c.load(); c.signedInAgain()
     expect("sync allowed when data is old", c.mayRefresh(.scheduled(every: 300)))
     c.refresh(.manual); expect("expired login is detected", wait { c.expired } && !c.refreshing)
