@@ -1,15 +1,36 @@
+<div align="center">
+
+<img src="docs/icon.png" width="96" alt="Tokenotch icon">
+
 # Tokenotch
 
-Claude usage in your Mac menu bar.
+**Your Claude usage in the Mac menu bar**
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshot.png">
   <img src="docs/demo.gif" width="440" alt="Tokenotch in the menu bar, opening a dropdown with weekly, monthly and session usage">
 </picture>
 
-Two small bars in the menu bar show your weekly and monthly Claude usage. Click them for a compact dropdown with your plan, reset times, current session and a per-product split.
+[Download](https://github.com/ChathurangaBW/tokenotch/releases/latest) · [Install](#install) · [Accounts](#accounts) · [How it works](#how-it-works)
 
-Unofficial project, not affiliated with or endorsed by Anthropic.
+</div>
+
+Two small bars in the menu bar show your weekly and monthly Claude usage. Click them for reset times, your current session, a per-product split and your pace.
+
+Unofficial project, not affiliated with or endorsed by Anthropic. Screenshots use made-up accounts.
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshot.png" width="380" alt="Dropdown with weekly, monthly and session bars"><br><b>Usage at a glance</b><br>White marks show how much time has passed</td>
+    <td align="center"><img src="docs/high-usage.png" width="380" alt="Weekly bar in red at 92 percent and session bar in orange at 78 percent"><br><b>Warnings near a limit</b><br>Bars turn orange, then red</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/accounts.png" width="380" alt="Account menu listing two accounts with Add Account and Remove Account"><br><b>Multiple accounts</b><br>Click your name to switch, add or remove</td>
+    <td align="center"><img src="docs/sign-in.png" width="380" alt="Sign-in screen with Copy Link, Paste Code and Cancel buttons"><br><b>Secure sign-in</b><br>On Claude's own page, with a subscription or SSO</td>
+  </tr>
+</table>
+</div>
 
 ## Requirements
 
@@ -51,6 +72,16 @@ Tokenotch starts with the account Claude Code is signed in to. Click the name in
 - API (Console) accounts are not supported, because they have no plan limits to show.
 
 To uninstall, remove any added accounts first, turn off **Open at login**, quit, then delete the app.
+
+## Options
+
+| Where | What you can do |
+|---|---|
+| Your name | Switch, add or remove accounts |
+| Sync button | Check usage now, at most once a minute |
+| Open button | Open the Claude app, or claude.ai if it isn't installed |
+| Gear > Second menu bar meter | Show **Monthly** or **Current session** in the lower bar |
+| Gear > Open at login | Start Tokenotch with your Mac |
 
 ## How it works
 
