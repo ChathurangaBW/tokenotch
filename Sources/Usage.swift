@@ -61,7 +61,12 @@ func parseDate(_ v: Any?) -> Date? {
     f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     return f.date(from: s)
 }
-func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+/// Numbers from Claude Code's files. Absurd values count as missing, so they can't overflow later.
+func num(_ v: Any?) -> Double? {
+    guard let d = (v as? NSNumber)?.doubleValue, d.isFinite, abs(d) < 1e14 else { return nil }
+    return d
+}
+func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
 
 @MainActor final class UsageStore: ObservableObject {
     @Published var session: Limit?
@@ -140,12 +145,19 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         var seen: Date?
         func merge(_ base: Limit?, _ key: KeyPath<LiveSample, LiveSample.Window?>) -> Limit? {
             var best = base?.current(now)
+            defer {
+                // A reply that repeats the numbers on show still confirms them.
+                for s in live {
+                    guard let w = s[keyPath: key], let b = best, let r = w.resetsAt, let shown = b.resetsAt,
+                          abs(r.timeIntervalSince(shown)) <= 60, abs(w.percent - b.precise) <= 1 else { continue }
+                    seen = max(seen ?? .distantPast, s.seen ?? s.at)
+                }
+            }
             for s in newer {
                 guard let w = s[keyPath: key], let reset = w.resetsAt, reset > now else { continue }
                 let gap = best?.resetsAt.map { reset.timeIntervalSince($0) } ?? .infinity
                 // Live numbers are whole percents, so allow for rounding when judging "same as shown".
                 guard gap > 60 || (gap > -60 && w.percent > (best?.precise ?? 0) - 1) else { continue }
-                seen = max(seen ?? s.at, s.at)
                 if gap > 60 || w.percent > (best?.precise ?? 0) {
                     best = Limit(percent: Double(StatusLine.shown(w.percent)), precise: w.percent, resetsAt: reset)
                 }
@@ -155,7 +167,7 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         let newSession = merge(checked.session, \.session), newWeekly = merge(checked.weekly, \.weekly)
         guard let seen else { return }
         session = newSession; weekly = newWeekly
-        liveAt = seen; fetchedAt = seen; error = nil; expired = false
+        liveAt = seen; fetchedAt = max(seen, cacheStamp ?? seen); error = nil; expired = false
         guard let w = newWeekly, let r = w.resetsAt else { return }
         month.record(w.precise, reset: r, account: String(identity.prefix { $0 != "/" }), now: now)
         if !retired { defaults.set(try? JSONEncoder().encode(month), forKey: monthKey) }
@@ -194,8 +206,8 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
             return
         }
         func limit(_ k: String) -> Limit? {
-            guard let d = u[k] as? [String: Any], let p = num(d["utilization"]) ?? num(d["utilization_precise"])?.rounded(.up) else { return nil }
-            return Limit(percent: p, precise: num(d["utilization_precise"]) ?? p, resetsAt: parseDate(d["resets_at"]))
+            guard let d = u[k] as? [String: Any], let p = percentage(d["utilization"]) ?? percentage(d["utilization_precise"])?.rounded(.up) else { return nil }
+            return Limit(percent: p, precise: percentage(d["utilization_precise"]) ?? p, resetsAt: parseDate(d["resets_at"]))
         }
         let rawWeekly = limit("seven_day")
         session = limit("five_hour")?.current(); weekly = rawWeekly?.current()
@@ -205,7 +217,7 @@ func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         if let m = u["meter"] as? [String: Any] { warning = num(m["warning"]) ?? 75; critical = num(m["critical"]) ?? 90 }
         let rows = (u["seven_day_breakdown"] as? [String: Any])?["rows"] as? [[String: Any]] ?? []
         shares = rows.compactMap { r in
-            guard let k = r["key"] as? String, let p = num(r["percent_of_limit"]), p > 0 else { return nil }
+            guard let k = r["key"] as? String, let p = percentage(r["percent_of_limit"]), p > 0 else { return nil }
             return Share(id: k, name: r["display_name"] as? String ?? k, percentOfLimit: p)
         }
         let stamp = Date(timeIntervalSince1970: ms / 1000)

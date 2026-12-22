@@ -4,7 +4,8 @@ import Foundation
 struct LiveSample: Codable, Equatable {
     struct Window: Codable, Equatable { var percent: Double; var resetsAt: Date? }
     var account: String
-    var at: Date
+    var at: Date        // when these numbers were new
+    var seen: Date?     // when they were last repeated
     var session: Window?
     var weekly: Window?
 }
@@ -18,7 +19,7 @@ enum StatusLine {
               let id = root["session_id"] as? String, !id.isEmpty,
               id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return "" }
         func window(_ k: String) -> LiveSample.Window? {
-            guard let d = limits[k] as? [String: Any], let p = num(d["used_percentage"]) else { return nil }
+            guard let d = limits[k] as? [String: Any], let p = percentage(d["used_percentage"]) else { return nil }
             return .init(percent: p, resetsAt: num(d["resets_at"]).map { Date(timeIntervalSince1970: $0) })
         }
         let five = window("five_hour"), seven = window("seven_day")
@@ -26,9 +27,10 @@ enum StatusLine {
         let file = folder.appendingPathComponent(id + ".json")
         // Idle sessions repeat old numbers, so only a change counts as news.
         let last = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(LiveSample.self, from: $0) }
-        if last?.session != five || last?.weekly != seven, let account = accountID(config) {
+        let repeated = last?.session == five && last?.weekly == seven
+        if let account = repeated ? last?.account : accountID(config) {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try? JSONEncoder().encode(LiveSample(account: account, at: now, session: five, weekly: seven)).write(to: file, options: .atomic)
+            try? JSONEncoder().encode(LiveSample(account: account, at: repeated ? last!.at : now, seen: now, session: five, weekly: seven)).write(to: file, options: .atomic)
         }
         return [five.map { "5h \(shown($0.percent))%" }, seven.map { "week \(shown($0.percent))%" }].compactMap { $0 }.joined(separator: " · ")
     }
@@ -56,7 +58,7 @@ enum LiveFeed {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }.compactMap { f in
             guard let d = try? Data(contentsOf: f), let s = try? JSONDecoder().decode(LiveSample.self, from: d) else { return nil }
-            if now.timeIntervalSince(s.at) > 7 * 86400 { try? FileManager.default.removeItem(at: f); return nil }
+            if now.timeIntervalSince(s.seen ?? s.at) > 7 * 86400 { try? FileManager.default.removeItem(at: f); return nil }
             return s
         }.sorted { $0.at < $1.at }
     }
@@ -64,7 +66,17 @@ enum LiveFeed {
 
 /// Adds or removes the `statusLine` entry in Claude Code's settings.
 struct LiveSetup {
-    enum Problem: Error { case unreadable, changed }
+    enum Problem: Error {
+        case unreadable, changed, temporaryPath, hooksDisabled
+        var message: String {
+            switch self {
+            case .unreadable: "Claude Code's settings file has an error"
+            case .changed: "Settings just changed. Try again."
+            case .temporaryPath: "Move Tokenotch to Applications first"
+            case .hooksDisabled: "Hooks are disabled in Claude Code settings"
+            }
+        }
+    }
     var settings = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
     var support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Tokenotch")
     var binary = Bundle.main.executablePath ?? ""
@@ -90,7 +102,10 @@ struct LiveSetup {
     var isOn: Bool { (try? read()).map { ours(current($0.1)) } ?? false }
 
     func turnOn() throws {
+        // macOS runs a just-downloaded app from a path that disappears later.
+        guard !binary.contains("/AppTranslocation/") else { throw Problem.temporaryPath }
         var (data, o) = try read()
+        guard o["disableAllHooks"] as? Bool != true else { throw Problem.hooksDisabled } // also turns status lines off
         let fm = FileManager.default
         try fm.createDirectory(at: support, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var old = o["statusLine"] as? [String: Any]
@@ -115,7 +130,7 @@ struct LiveSetup {
     }
 
     /// The app may have moved since Live sync was turned on.
-    func repair() { if isOn, let c = (try? read()).flatMap({ current($0.1) }), !c.contains(Self.quote(binary)) { try? turnOn() } }
+    func repair() { if isOn, let c = (try? read()).flatMap({ current($0.1) }), !binary.contains("/AppTranslocation/"), !c.contains(Self.quote(binary)) { try? turnOn() } }
 
     private func savedLine() -> [String: Any]? {
         (try? Data(contentsOf: saved)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }

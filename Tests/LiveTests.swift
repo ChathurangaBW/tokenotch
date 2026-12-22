@@ -43,6 +43,13 @@ import Foundation
     expect("bad input is harmless", StatusLine.run(input: Data("nope".utf8), folder: feed, config: config) == "")
     expect("odd session names can't escape the folder", reply("../evil", 1, 1, at: now) == "" && !fm.fileExists(atPath: tmp.appendingPathComponent("evil.json").path))
 
+    // Confirmation without change, and accounts that appear later
+    cache(20, at: now + 30); let u = UsageStore(id: "default", dir: nil, defaults: d2, config: config); u.load()
+    _ = reply("n", 9, 20, at: now + 40); _ = reply("n", 9, 20, at: now + 90)
+    u.apply(LiveFeed.read(feed)); expect("a repeated number counts as confirmed", abs(u.fetchedAt!.timeIntervalSince(now + 90)) < 1)
+    cache(20, at: now + 30, account: "z"); u.load(); u.apply(LiveFeed.read(feed)); expect("switching account drops live numbers", u.session == nil)
+    cache(20, at: now + 30); u.load(); u.apply(LiveFeed.read(feed)); expect("and they return when switching back", u.session?.percent == 9)
+
     // Settings file
     let file = tmp.appendingPathComponent("settings.json"), support = tmp.appendingPathComponent("support"), app = tmp.appendingPathComponent("It's Tokenotch")
     let setup = LiveSetup(settings: file, support: support, binary: app.path)
@@ -73,6 +80,36 @@ import Foundation
     try! setup.turnOff()
     let back = try! JSONSerialization.jsonObject(with: Data(text().utf8)) as! NSDictionary
     expect("their status line comes back", back.isEqual(try! JSONSerialization.jsonObject(with: Data(theirs.utf8))))
+    let moved = LiveSetup(settings: file, support: support, binary: "/private/var/folders/x/AppTranslocation/1/Tokenotch.app/Contents/MacOS/Tokenotch")
+    expect("refuses a temporary app path", (try? moved.turnOn()) == nil && !moved.isOn)
+    try! #"{"disableAllHooks":true}"#.write(to: file, atomically: true, encoding: .utf8)
+    expect("explains when hooks are disabled", (try? setup.turnOn()) == nil && !setup.isOn)
     try! "{ broken".write(to: file, atomically: true, encoding: .utf8)
     expect("a broken settings file is left alone", (try? setup.turnOn()) == nil && text() == "{ broken")
+}
+
+/// Every field replaced by every kind of bad value. Converting to Int traps on overflow, so finishing is the test.
+@MainActor func corruptDataTests() {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tokenotch-bad-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    let suite = "tokenotch-bad-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!, f = tmp.appendingPathComponent("c.json")
+    defer { try? FileManager.default.removeItem(at: tmp); defaults.removePersistentDomain(forName: suite) }
+    let good = ["\"o\"", "\"n\"", "1797914066000", "5", "\"2099-01-01T00:00:00Z\"", "10", "9.5", "3", "{}"]
+    let bad = ["null", "-5", "0", "1e300", "-1e300", "99999999999999999999", "\"x\"", "[]", "{}", "true", "\"2026-13-45T99:99:99Z\"", "\"\"", "1.5"]
+    var inRange = true
+    for slot in good.indices { for b in bad {
+        var v = good; v[slot] = b
+        try! """
+        {"oauthAccount":{"accountUuid":"a","organizationUuid":\(v[0]),"displayName":\(v[1])},"cachedUsageUtilization":{"fetchedAtMs":\(v[2]),"accountUuid":"a","utilization":{
+        "five_hour":{"utilization":\(v[3]),"resets_at":\(v[4])},"seven_day":{"utilization":\(v[5]),"utilization_precise":\(v[6]),"resets_at":"2099-01-01T00:00:00Z"},
+        "seven_day_breakdown":{"rows":[{"key":"k","percent_of_limit":\(v[7])}]},"meter":\(v[8])}}}
+        """.write(to: f, atomically: true, encoding: .utf8)
+        _ = StatusLine.run(input: Data(#"{"session_id":"s","rate_limits":{"five_hour":{"used_percentage":\#(b),"resets_at":\#(b)}}}"#.utf8), folder: tmp.appendingPathComponent("live"), config: f)
+        let s = UsageStore(id: "default", dir: nil, defaults: defaults, config: f); s.load(); s.apply(LiveFeed.read(tmp.appendingPathComponent("live")))
+        for l in [s.session, s.weekly].compactMap({ $0 }) {
+            inRange = inRange && (0...999).contains(Int(l.percent.rounded())); _ = Int((l.resetsAt?.timeIntervalSinceNow ?? 0) / 60)
+        }
+        _ = Int(s.month.percent().rounded()); _ = Int(Date().timeIntervalSince(s.fetchedAt ?? Date())); s.shares.forEach { _ = Int($0.percentOfLimit) }
+    } }
+    check("117 kinds of corrupt data don't crash", inRange ? 1 : 0, 1)
 }

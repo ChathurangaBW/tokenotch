@@ -110,6 +110,17 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 
 `./test.sh` runs the tests, using a stand-in for Claude Code so no real account is touched. `./build.sh --zip` packages a release.
 
+| File | Responsibility |
+|---|---|
+| `main.swift` | Entry point: the app, or the status line command |
+| `AppDelegate.swift` | Menu bar item and dropdown window |
+| `Panel.swift`, `Layout.swift` | Dropdown contents and position |
+| `Accounts.swift` | Account list, sign-in, sync schedule |
+| `Usage.swift` | One account's numbers and the monthly estimate |
+| `Live.swift` | Live sync samples and the Claude Code settings entry |
+| `CLI.swift` | Finds and runs Claude Code |
+| `DevTools.swift` | `--open` and `--snapshot <folder>` for development |
+
 ## License
 
 [MIT](LICENSE). Claude is a trademark of Anthropic.

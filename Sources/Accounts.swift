@@ -19,6 +19,7 @@ import Combine
     private var timers: [Timer] = []
     private var watcher: DispatchSourceFileSystemObject?
     private var liveChanged: Date?
+    private var samples: [LiveSample] = []
     private let liveSetup = LiveSetup()
     @Published private(set) var liveOn = false
     private var process: Process?
@@ -56,6 +57,7 @@ import Combine
                 if ClaudeCLI.path == nil { self.locateAgain() }
                 for s in self.stores { s.refresh(.scheduled(every: s === self.selected && !s.isLive ? 300 : 900)) }
             } })
+        timers.forEach { $0.tolerance = $0.timeInterval / 5 } // lets macOS group wake-ups to save battery
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.stores.forEach { $0.refresh(.opened) } } }
     }
@@ -75,15 +77,14 @@ import Combine
     private func readLive() {
         // The folder's date changes with every new sample, so this is cheap when nothing happened.
         let changed = (try? FileManager.default.attributesOfItem(atPath: LiveFeed.folder.path))?[.modificationDate] as? Date
-        guard changed != liveChanged else { return }
-        liveChanged = changed
-        let samples = LiveFeed.read()
+        if changed != liveChanged { liveChanged = changed; samples = LiveFeed.read() }
+        // Offered every time, so an account that was just added or switched to gets them too.
         stores.forEach { $0.apply(samples) }
     }
 
     func setLive(_ on: Bool) {
         do { if on { try liveSetup.turnOn() } else { try liveSetup.turnOff() } }
-        catch { show("Couldn't change Claude Code's settings file") }
+        catch { show((error as? LiveSetup.Problem)?.message ?? "Couldn't change Claude Code's settings file") }
         liveOn = liveSetup.isOn
         if on && liveOn { show("On. Updates after Claude Code's next reply.") }
     }

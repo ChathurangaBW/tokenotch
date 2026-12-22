@@ -1,0 +1,20 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: ./test.sh
+      - name: Build for Apple silicon and Intel
+        run: |
+          ./build.sh --zip
+          lipo build/Tokenotch.app/Contents/MacOS/Tokenotch -verify_arch arm64 x86_64
+          codesign --verify --strict build/Tokenotch.app
