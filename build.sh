@@ -20,8 +20,9 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleIdentifier</key><string>io.github.chathurangabw.tokenotch</string>
 <key>CFBundleName</key><string>Tokenotch</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.3.2</string>
-<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>1.4.0</string>
+<key>CFBundleVersion</key><string>8</string>
+<key>NSHumanReadableCopyright</key><string>© 2026 ChathurangaBW. MIT License.</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
@@ -32,8 +33,14 @@ if [[ "$1" == --zip ]]; then # package for a GitHub release without installing
   ditto -c -k --keepParent "$APP" build/Tokenotch.zip
   echo "Packaged build/Tokenotch.zip"; exit 0
 fi
+# Quit a running copy first: replacing the app under a live process would leave the old version running.
+running=
+if pgrep -xq Tokenotch; then
+  running=1
+  osascript -e 'tell application id "io.github.chathurangabw.tokenotch" to quit' >/dev/null 2>&1 || true
+  sleep 1
+fi
 mkdir -p ~/Applications
-pkill -x Tokenotch && { running=1; sleep 1 } || running= # never replace a running copy in place
 ditto "$APP" ~/Applications/"Tokenotch.app"
 touch ~/Applications/"Tokenotch.app" # refresh the Finder icon
 [[ -n $running ]] && open ~/Applications/"Tokenotch.app"

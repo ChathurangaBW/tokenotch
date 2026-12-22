@@ -1,8 +1,9 @@
 import Foundation
 
+/// Panel geometry, kept free of AppKit so the tests can check it on every screen size.
 enum PanelLayout {
     /// The window is larger than the visible panel to leave room for its shadow.
-    static let window = CGSize(width: 340, height: 420)
+    static let window = CGSize(width: 340, height: 520)
     static let panelWidth: CGFloat = 280
     static let menuBarGap: CGFloat = 5
     static let edgeGap: CGFloat = 8

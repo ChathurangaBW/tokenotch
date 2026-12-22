@@ -1,6 +1,6 @@
 import AppKit
-import SwiftUI
 import ServiceManagement
+import SwiftUI
 
 let coral = Color(red: 0.85, green: 0.47, blue: 0.34)
 let coralText = Color(red: 0.96, green: 0.64, blue: 0.51) // lighter, for contrast on the blur
@@ -11,9 +11,12 @@ let sparkImage: NSImage? = claudeAppURL.flatMap {
     NSImage(contentsOf: $0.appendingPathComponent("Contents/Resources/TrayIconTemplate@3x.png"))
 } ?? NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)
 
+/// Whether the panel is open, and the size it grows from when it opens.
 @MainActor final class PanelState: ObservableObject {
     @Published var open = false
     @Published var notch = CGSize(width: 190, height: 32)
+    /// Live readings for the activity graph; sampled while the dropdown is open or the menu bar shows the session line.
+    let activity = ActivityMonitor()
 }
 
 /// The system's own behind-window blur, as used by macOS menus and HUDs.
@@ -29,6 +32,7 @@ struct Blur: NSViewRepresentable {
     func updateNSView(_ v: NSVisualEffectView, context: Context) {}
 }
 
+/// The panel's backdrop: blur plus a dimming layer, or solid black when Reduce Transparency is on.
 struct PanelBackground: View {
     let open: Bool
     private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -47,6 +51,7 @@ struct PanelBackground: View {
     }
 }
 
+/// A labelled usage bar that turns orange and red at Claude's own warning levels.
 struct Meter: View {
     let title: String, detail: String
     let percent: Double?
@@ -115,6 +120,7 @@ struct Spark: View {
     }
 }
 
+/// Borderless icon button for the panel's footer, highlighted on hover and press.
 struct HoverIcon: ButtonStyle {
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
@@ -124,6 +130,7 @@ struct HoverIcon: ButtonStyle {
     }
 }
 
+/// Capsule button for the sign-in prompts; dims itself when disabled.
 struct PillButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hover = false
@@ -134,6 +141,7 @@ struct PillButton: ButtonStyle {
     }
 }
 
+/// The panel itself: grows out of the menu bar icon and shows the selected account.
 struct NotchView: View {
     @ObservedObject var manager: AccountManager
     @ObservedObject var state: PanelState
@@ -164,10 +172,17 @@ struct NotchView: View {
         .animation(.spring(response: 0.35), value: contentHeight)
         .padding(.top, PanelLayout.menuBarGap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onChange(of: open) { _, on in if on { atLogin = SMAppService.mainApp.status == .enabled; manager.checkLive() } }
+        .onChange(of: open) { _, on in
+            if on { atLogin = SMAppService.mainApp.status == .enabled; manager.checkLive() } }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .ignoresSafeArea()
+    }
+
+    /// Closes the dropdown, which floats above ordinary windows, and then shows About.
+    private func showAbout() {
+        (NSApp.delegate as? AppDelegate)?.close()
+        AppInfo.showAbout()
     }
 
     private func resets(_ l: Limit?) -> String {
@@ -208,6 +223,8 @@ struct NotchView: View {
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
+                ActivityGraph(monitor: state.activity, open: state.open)
+
                 if manager.signIn != nil { signInView }
                 else if manager.cliMissing { prompt("Claude Code isn't installed", "Tokenotch uses it to sign in and read your usage.") {
                     Button("Get Claude Code") { NSWorkspace.shared.open(URL(string: "https://code.claude.com/docs/en/setup")!) } } }
@@ -216,6 +233,12 @@ struct NotchView: View {
                     Button("Sign In") { manager.beginSignIn(store) }
                     Button("Use SSO") { manager.beginSignIn(store, sso: true) } } }
                 else { meters }
+
+                Button { showAbout() } label: {
+                    Text(AppInfo.versionLine).font(.system(size: 10, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(.orange).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain).padding(.top, -4).help("About Tokenotch")
 
                 HStack(spacing: 4) {
                     HStack(spacing: 6) {
@@ -234,6 +257,10 @@ struct NotchView: View {
                     Button { NSWorkspace.shared.open(claudeAppURL ?? URL(string: "https://claude.ai")!) } label: { Image(systemName: "arrow.up.forward.app") }
                         .help("Open Claude").accessibilityLabel("Open Claude")
                     Menu {
+                        Text(AppInfo.versionLine)
+                        Button("About Tokenotch…") { showAbout() }
+                        Button("Tokenotch on GitHub") { NSWorkspace.shared.open(AppInfo.repo) }
+                        Divider()
                         Picker("Second menu bar meter", selection: $secondBar) {
                             Text("Monthly").tag("month"); Text("Current session").tag("session")
                         }

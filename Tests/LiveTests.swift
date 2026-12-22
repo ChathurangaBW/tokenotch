@@ -4,7 +4,7 @@ import Foundation
     func expect(_ n: String, _ ok: Bool) { check(n, ok ? 1 : 0, 1) }
     let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("tokenotch-live-\(UUID().uuidString)")
     try! fm.createDirectory(at: tmp, withIntermediateDirectories: true)
-    let suite = "tokenotch-live", defaults = cleanDefaults(suite)
+    let suite = "tokenotch-live-\(getpid())", defaults = cleanDefaults(suite)
     defer { try? fm.removeItem(at: tmp); defaults.removePersistentDomain(forName: suite) }
     let config = tmp.appendingPathComponent(".claude.json"), feed = tmp.appendingPathComponent("live"), now = Date()
     let reset5 = Int(now.timeIntervalSince1970) + 9000, reset7 = reset5 + 200_000
@@ -173,7 +173,7 @@ import Foundation
 @MainActor func corruptDataTests() {
     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tokenotch-bad-\(UUID().uuidString)")
     try! FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-    let suite = "tokenotch-bad", defaults = cleanDefaults(suite), f = tmp.appendingPathComponent("c.json")
+    let suite = "tokenotch-bad-\(getpid())", defaults = cleanDefaults(suite), f = tmp.appendingPathComponent("c.json")
     defer { try? FileManager.default.removeItem(at: tmp); defaults.removePersistentDomain(forName: suite) }
     let good = ["\"o\"", "\"n\"", "1797914066000", "5", "\"2099-01-01T00:00:00Z\"", "10", "9.5", "3", "{}"]
     let bad = ["null", "-5", "0", "1e300", "-1e300", "99999999999999999999", "\"x\"", "[]", "{}", "true", "\"2026-13-45T99:99:99Z\"", "\"\"", "1.5"]

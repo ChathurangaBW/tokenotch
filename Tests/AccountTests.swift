@@ -4,7 +4,7 @@ import Foundation
     let fm = FileManager.default
     let tmp = fm.temporaryDirectory.appendingPathComponent("tokenotch-tests-\(UUID().uuidString)")
     let root = tmp.appendingPathComponent("accounts"), primary = tmp.appendingPathComponent("primary/.claude.json")
-    let suite = "tokenotch-tests", defaults = cleanDefaults(suite)
+    let suite = "tokenotch-tests-\(getpid())", defaults = cleanDefaults(suite)
     defer { try? fm.removeItem(at: tmp); defaults.removePersistentDomain(forName: suite) }
     try! fm.createDirectory(at: primary.deletingLastPathComponent(), withIntermediateDirectories: true)
     let cli = tmp.appendingPathComponent("claude")
@@ -14,7 +14,7 @@ import Foundation
     func expect(_ n: String, _ ok: Bool) { check(n, ok ? 1 : 0, 1) }
     func mode(_ m: String) { try! m.write(to: tmp.appendingPathComponent("mode"), atomically: true, encoding: .utf8) }
     func wait(_ until: () -> Bool) -> Bool {
-        let end = Date().addingTimeInterval(5)
+        let end = Date().addingTimeInterval(20) // only reached when something is wrong or the machine is very busy
         while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         return until()
     }
@@ -100,7 +100,7 @@ import Foundation
     for _ in 0..<3 { ClaudeCLI.locate(in: []) { found += 1 } }
     expect("finds Claude Code through a noisy shell profile", wait { found == 3 } && ClaudeCLI.path == cli.path)
     setenv("SHELL", script("stuck", "trap '' TERM\necho $$ > '\(tmp.path)/pid'\nwhile :; do sleep 0.2; done"), 1)
-    ClaudeCLI.path = nil; found = 0; ClaudeCLI.locate(in: [], timeout: 0.5) { found += 1 }
+    ClaudeCLI.path = nil; found = 0; ClaudeCLI.locate(in: [], timeout: 3) { found += 1 }
     let stuck = wait { found == 1 }, pid = Int32((try? String(contentsOf: tmp.appendingPathComponent("pid"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") ?? 0
     expect("a stuck shell profile is ended", stuck && ClaudeCLI.path == nil && pid > 0 && kill(pid, 0) != 0)
     setenv("SHELL", shell, 1)
@@ -137,7 +137,7 @@ import Foundation
     expect("signing in again restores it", wait { m.signIn == nil && !c.expired } && m.stores.count == 3)
 
     mode("ok:b"); m.beginSignIn(c)
-    expect("renewing with another listed account is pointed out", wait { m.signIn == nil } && m.notice?.contains("Same account") == true && m.stores.count == 3)
+    expect("renewing with another listed account is pointed out", wait { m.signIn == nil } && m.notice?.contains("same account") == true && m.stores.count == 3)
 
     let dir = c.dir!
     m.remove(c)

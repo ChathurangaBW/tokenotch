@@ -61,6 +61,35 @@ open ~/Applications/Tokenotch.app
 
 The app registers itself to open at login. Turn that off from the gear menu.
 
+Only one copy runs at a time. If you open a newer version while an older one is running, the older one quits and the new one takes over. Opening an older or identical copy does nothing.
+
+## Activity
+
+The top of the dropdown has a live graph of what is happening right now. Claude Code is drawn above the centre line in cyan and the Claude app below it in violet, so you can see at a glance which one is busy. The legend says `idle` when one is quiet and `off` when it isn't running.
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/activity-dark.png" width="300" alt="Dropdown with the activity graph on top, macOS dark appearance"><br><b>macOS dark appearance</b></td>
+    <td align="center"><img src="docs/activity-light.png" width="300" alt="Dropdown with the activity graph on top, macOS light appearance"><br><b>macOS light appearance</b></td>
+  </tr>
+</table>
+</div>
+
+- The percentages are processor use, not your usage limit. It measures the CPU time of the `claude` command and of the Claude app and its helpers, the same numbers Activity Monitor shows. It reads no conversations, files or network traffic, and needs no permissions.
+- It only samples, once a second, while the dropdown is open, so it costs nothing the rest of the time.
+- If you choose **Current session** for the lower menu bar meter, a single tiny line for the last 30 seconds (Claude Code and the Claude app added together) is drawn right over the session bar in the menu bar too. It is dark over a light bar and light over a dark one, so it always stands out. Tokenotch then samples all the time, which is a very small cost.
+
+<div align="center">
+<img src="docs/menubar-activity.png" width="260" alt="Menu bar item with a single activity line over the session bar">
+</div>
+
+The dropdown itself always uses a dark look, so it reads the same in light and dark mode. The menu bar line follows the bar it sits on: dark over a light bar, light over a dark one, with a thin opposite edge so it also shows over the dim track and over the orange and red warning colours.
+
+<div align="center">
+<img src="docs/menubar-contrast.png" width="520" alt="The menu bar line over white, black, orange and red session bars, in dark and light menu bars">
+</div>
+
 ## Live sync
 
 Turn on **Live sync with Claude Code** in the gear menu to see new numbers right after each Claude Code reply, with no extra requests to Claude. It is off by default.
@@ -89,13 +118,14 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 | Your name | Switch, add or remove accounts |
 | Sync button | Check usage now, at most once a minute |
 | Open button | Open the Claude app, or claude.ai if it isn't installed |
-| Gear > Second menu bar meter | Show **Monthly** or **Current session** in the lower bar |
+| Gear > Second menu bar meter | Your choice is remembered between launches. Show **Monthly** or **Current session** in the lower bar. With **Current session**, a small activity line is drawn over it |
+| Version line | Click the version under the bars to open About |
 | Gear > Live sync with Claude Code | Update after every Claude Code reply |
 | Gear > Open at login | Start Tokenotch with your Mac |
 
 ## How it works
 
-- Every 5 minutes, and when you open the dropdown, it runs `claude -p "/usage"`, which makes no model call and uses no tokens. Claude limits how often usage can be checked, so Tokenotch waits longer if a check is refused. With [Live sync](#live-sync), numbers also arrive after each reply.
+- Every 5 minutes for the account you're looking at (15 when Live sync is feeding it, and for your other accounts), and when you open the dropdown, it runs `claude -p "/usage"`, which makes no model call and uses no tokens. Claude limits how often usage can be checked, so Tokenotch waits longer if a check is refused. With [Live sync](#live-sync), numbers also arrive after each reply.
 - It then reads the usage and account details Claude Code stores in `~/.claude.json`, or in the folder of an added account. This file and its format are internal to Claude Code and may change without notice.
 - It does not read your password or login token, and has no analytics or network code of its own.
 
@@ -117,9 +147,11 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 | `Panel.swift`, `Layout.swift` | Dropdown contents and position |
 | `Accounts.swift` | Account list, sign-in, sync schedule |
 | `Usage.swift` | One account's numbers and the monthly estimate |
+| `About.swift` | Version, author and repository details, and the About window |
+| `Activity.swift`, `ActivityGraph.swift` | Live activity readings and the graph |
 | `Live.swift` | Live sync samples and the Claude Code settings entry |
 | `CLI.swift` | Finds and runs Claude Code |
-| `DevTools.swift` | `--open` and `--snapshot <folder>` for development |
+| `DevTools.swift` | `--open`, `--pin-open`, `--fake-activity`, `--demo-config <file>` and `--snapshot <folder>` for development |
 
 ## License
 

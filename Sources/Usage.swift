@@ -1,6 +1,7 @@
 import AppKit
-import SwiftUI
+import Combine
 
+/// One usage window (session, week or credits) as last reported by Claude.
 struct Limit: Equatable {
     var percent: Double         // the whole number Claude itself shows (it rounds up)
     var precise: Double         // unrounded, for adding up the month
@@ -11,7 +12,9 @@ struct Limit: Equatable {
         return Limit(percent: 0, precise: 0, resetsAt: nil)
     }
 }
+/// One row of the weekly breakdown, such as how much of the limit chats used.
 struct Share: Equatable, Identifiable { var id: String; var name: String; var percentOfLimit: Double }
+/// Who is signed in, as shown in the panel header.
 struct Account: Equatable { var name = "Claude user"; var email = ""; var plan = "Claude"; var since: Date? }
 
 /// Claude publishes no monthly plan limit, so this adds up weekly usage as it is
@@ -54,6 +57,7 @@ struct MonthTracker: Codable, Equatable {
     }
 }
 
+/// Claude's ISO 8601 dates, which come both with and without fractional seconds.
 func parseDate(_ v: Any?) -> Date? {
     guard let s = v as? String else { return nil }
     let f = ISO8601DateFormatter()
@@ -66,8 +70,10 @@ func num(_ v: Any?) -> Double? {
     guard let d = (v as? NSNumber)?.doubleValue, d.isFinite, abs(d) < 1e14 else { return nil }
     return d
 }
+/// A percentage from Claude's data, clamped to 0...999 so a bad value can't stretch a bar or overflow.
 func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
 
+/// One account's usage, read from its Claude Code config file and kept fresh by asking the CLI.
 @MainActor final class UsageStore: ObservableObject {
     @Published var session: Limit?
     @Published var weekly: Limit?
@@ -111,6 +117,7 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
         if let d = defaults.data(forKey: monthKey), let m = try? JSONDecoder().decode(MonthTracker.self, from: d) { month = m }
     }
 
+    /// Runs every 2 seconds: notices Claude opening or closing, limits that reset, and changes to the config file.
     func tick() {
         let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").isEmpty
         if running != claudeRunning { claudeRunning = running }
@@ -175,6 +182,7 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
 
     func signedInAgain() { expired = false; error = nil; failures = 0; lastTry = nil }
 
+    /// Reads the account and Claude Code's cached usage from the config file.
     func load() {
         guard let data = try? Data(contentsOf: config) else {
             if !signedOut { signedOut = true; account = Account(); identity = ""; clear() }
@@ -233,6 +241,7 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
         }
     }
 
+    /// Why a sync was asked for; each reason gets its own spacing in ``mayRefresh(_:now:)``.
     enum Reason { case scheduled(every: TimeInterval), opened, manual }
 
     /// Claude refuses usage checks that come too often, so space them out and back off after a refusal.
