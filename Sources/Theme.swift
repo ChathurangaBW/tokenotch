@@ -71,40 +71,101 @@ struct SantaClawd: View {
     }
 }
 
-/// Snow falling behind the panel's content. It stays still with Reduce Motion on.
+/// A thin, uneven layer of snow along the bottom of the panel.
+struct SnowDrift: Shape {
+    func path(in r: CGRect) -> Path {
+        let heights: [CGFloat] = [0.8, 0.55, 1, 0.65, 0.9, 0.5, 0.85, 0.6] // how high each mound reaches, as a share of the frame
+        let base = r.maxY - r.height * 0.4, step = r.width / CGFloat(heights.count)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX, y: base))
+        for (i, f) in heights.enumerated() {
+            let peak = r.maxY - r.height * f
+            // A quadratic curve reaches halfway between its ends and its control point, so the control sits twice as far out.
+            p.addQuadCurve(to: CGPoint(x: r.minX + CGFloat(i + 1) * step, y: base),
+                           control: CGPoint(x: r.minX + (CGFloat(i) + 0.5) * step, y: 2 * peak - base))
+        }
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Snow falling behind the panel's content, in two layers that fall at different speeds. It stays still with Reduce Motion on.
+/// The flakes are drawn once and Core Animation moves them, outside the app, so falling costs the app nothing.
 struct Snow: View {
     let open: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !open || reduceMotion)) { t in
-            SnowCanvas(time: t.date.timeIntervalSinceReferenceDate)
+        // A fixed size, so the panel growing as it opens doesn't redraw the flakes.
+        // An overlay on a clear view takes the panel's size without changing it.
+        Color.clear.overlay(alignment: .top) {
+            SnowField(running: open && !reduceMotion).frame(width: PanelLayout.panelWidth, height: PanelLayout.window.height)
         }
-        .allowsHitTesting(false).accessibilityHidden(true)
+        .clipped().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
-/// Drawn with Core Graphics, like the activity graph, so no GPU renderer starts. Each flake's path is worked out from the time.
-private struct SnowCanvas: NSViewRepresentable {
-    let time: Double
+private struct SnowField: NSViewRepresentable {
+    let running: Bool
     func makeNSView(context: Context) -> SnowView { SnowView() }
-    func updateNSView(_ v: SnowView, context: Context) { v.time = time; v.needsDisplay = true }
+    func updateNSView(_ v: SnowView, context: Context) { v.running = running }
 }
 
 private final class SnowView: NSView {
-    var time = 0.0
-    override var isFlipped: Bool { true }
+    private let fields = [CALayer(), CALayer()]
+    var running = false { didSet { if running != oldValue { restart() } } }
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        fields.forEach { layer?.addSublayer($0) }
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func draw(_ dirtyRect: NSRect) {
-        guard let gc = NSGraphicsContext.current?.cgContext else { return }
-        let w = bounds.width, h = bounds.height + 8
-        for i in 0..<36 {
-            // A fixed random number per flake and property.
-            func r(_ k: Double) -> Double { let s = sin(Double(i) * 12.9898 + k * 78.233) * 43758.5453; return s - s.rounded(.down) }
-            let size = 1.5 + r(1) * 2.5
-            let y = (r(2) * h + time * (10 + r(3) * 14)).truncatingRemainder(dividingBy: h) - 4
-            let x = r(4) * w + sin(time * (0.5 + r(5)) + r(6) * 6.28) * 6
-            gc.setFillColor(CGColor(gray: 1, alpha: 0.35 + r(7) * 0.45))
-            gc.fillEllipse(in: CGRect(x: x, y: y, width: size, height: size))
+    override func setFrameSize(_ size: NSSize) {
+        let changed = size != frame.size
+        super.setFrameSize(size)
+        if changed { restart() }
+    }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); restart() }
+
+    /// Each layer is twice the view's height, its top half the same as its bottom half, and slides down by one view height
+    /// over and over, so it loops without a seam.
+    private func restart() {
+        let w = bounds.width, h = bounds.height, scale = window?.backingScaleFactor ?? 2
+        guard w > 0, h > 0 else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for (i, f) in fields.enumerated() {
+            f.removeAllAnimations()
+            f.frame = CGRect(x: 0, y: 0, width: w, height: h * 2)
+            f.contentsScale = scale
+            f.contents = flakes(seed: i, w, h, scale)
+            guard running else { continue }
+            let fall = CABasicAnimation(keyPath: "transform.translation.y")
+            fall.fromValue = 0; fall.toValue = -h
+            fall.duration = h / (i == 0 ? 11 : 19); fall.repeatCount = .infinity
+            let sway = CABasicAnimation(keyPath: "transform.translation.x")
+            sway.fromValue = -4; sway.toValue = 4
+            sway.duration = 3 + Double(i); sway.autoreverses = true; sway.repeatCount = .infinity
+            sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            f.add(fall, forKey: "fall"); f.add(sway, forKey: "sway")
         }
+        CATransaction.commit()
+    }
+
+    private func flakes(seed: Int, _ w: CGFloat, _ h: CGFloat, _ scale: CGFloat) -> CGImage? {
+        guard let gc = CGContext(data: nil, width: Int(w * scale), height: Int(h * 2 * scale), bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        gc.scaleBy(x: scale, y: scale)
+        for i in 0..<18 {
+            // A fixed random number per flake and property.
+            func r(_ k: Double) -> Double { let s = sin(Double(i + seed * 100) * 12.9898 + k * 78.233) * 43758.5453; return s - s.rounded(.down) }
+            let size = (seed == 0 ? 1.5 : 2.5) + r(1) * 1.5 // the faster layer has the bigger flakes, as if nearer
+            let x = r(2) * w, y = r(3) * h
+            gc.setFillColor(CGColor(gray: 1, alpha: 0.35 + r(4) * 0.45))
+            for bottom in [y, y + h] { gc.fillEllipse(in: CGRect(x: x, y: bottom, width: size, height: size)) }
+        }
+        return gc.makeImage()
     }
 }

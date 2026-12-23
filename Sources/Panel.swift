@@ -182,8 +182,12 @@ struct NotchView: View {
             // Effects stay on the background only: applied to the text they rasterise and blur it.
             PanelBackground(open: open).opacity(open ? 1 : 0)
             if theme == "christmas" {
-                Snow(open: open).opacity(open ? 1 : 0).clipShape(RoundedRectangle(cornerRadius: Glass.radius, style: .continuous))
-                    .transition(.opacity)
+                ZStack(alignment: .bottom) {
+                    Snow(open: open)
+                    SnowDrift().fill(.white.opacity(0.85)).frame(height: 9)
+                }
+                .opacity(open ? 1 : 0).clipShape(RoundedRectangle(cornerRadius: Glass.radius, style: .continuous))
+                .transition(.opacity)
             }
             content
                 .frame(width: PanelLayout.panelWidth)
