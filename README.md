@@ -46,7 +46,8 @@ Unofficial project, not affiliated with or endorsed by Anthropic. Screenshots us
 **Homebrew:**
 
 ```sh
-brew install --cask chathurangabw/tap/tokenotch
+brew tap chathurangabw/tokenotch https://github.com/ChathurangaBW/tokenotch
+brew install --cask chathurangabw/tokenotch/tokenotch
 ```
 
 **Or download:** get `Tokenotch.zip` from [Releases](https://github.com/ChathurangaBW/tokenotch/releases), unzip it and move the app to Applications.
