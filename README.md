@@ -18,7 +18,7 @@
 
 </div>
 
-Two small bars in the menu bar show your weekly and monthly Claude usage. Click them for reset times, your current session, a per-product split and your pace.
+Two small bars in the menu bar show your current session and weekly Claude usage, the same two limits Claude shows. Click them for reset times, a monthly estimate, a per-product split and your pace.
 
 Unofficial project, not affiliated with or endorsed by Anthropic. Screenshots use made-up accounts and activity.
 
@@ -82,7 +82,7 @@ The top of the dropdown has a live graph of what is happening right now. Claude 
 
 - The percentages are processor use, not your usage limit. It measures the CPU time of the `claude` command and of the Claude app and its helpers, the same numbers Activity Monitor shows. It reads no conversations, files or network traffic, and needs no permissions.
 - It only samples, once a second, while the dropdown is open, so it costs nothing the rest of the time.
-- If you choose **Current session** for the lower menu bar meter, a single tiny line for the last 30 seconds (Claude Code and the Claude app added together) is drawn right over the session bar in the menu bar too. It is dark over a light bar and light over a dark one, so it always stands out. Tokenotch then samples all the time, which is a very small cost.
+- If you turn on **Activity line in menu bar** in the gear menu, a single tiny line for the last 30 seconds (Claude Code and the Claude app added together) is drawn right over the session bar in the menu bar too. It is dark over a light bar and light over a dark one, so it always stands out. Tokenotch then samples all the time, which is a very small cost.
 
 <div align="center">
 <img src="docs/menubar-activity.png" width="260" alt="Menu bar item with a single activity line over the session bar">
@@ -122,14 +122,15 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 | Your name | Switch, add or remove accounts |
 | Sync button | Check usage now, at most once a minute |
 | Open button | Open the Claude app, or claude.ai if it isn't installed |
-| Gear > Second menu bar meter | Your choice is remembered between launches. Show **Monthly** or **Current session** in the lower bar. With **Current session**, a small activity line is drawn over it |
+| Gear > Menu bar shows | **Session and Weekly** (the limits Claude shows) or **Weekly and Monthly** (an estimate) |
+| Gear > Activity line in menu bar | Draws a small line of recent CPU activity over the session bar. Off by default |
 | Gear > About Tokenotch | See the version and project details |
 | Gear > Live sync with Claude Code | Update after every Claude Code reply |
 | Gear > Open at login | Start Tokenotch with your Mac |
 
 ## How it works
 
-- Every 5 minutes for the account you're looking at (15 when Live sync is feeding it, and for your other accounts), and when you open the dropdown, it runs `claude -p "/usage"`, which makes no model call and uses no tokens. Claude limits how often usage can be checked, so Tokenotch waits longer if a check is refused. With [Live sync](#live-sync), numbers also arrive after each reply.
+- Every 5 minutes for the account you're looking at (15 for your other accounts), and when you open the dropdown, it runs `claude -p "/usage"`, which makes no model call and uses no tokens. Claude limits how often usage can be checked, so Tokenotch waits longer if a check is refused. With [Live sync](#live-sync), numbers also arrive after each reply.
 - It then reads the usage and account details Claude Code stores in `~/.claude.json`, or in the folder of an added account. This file and its format are internal to Claude Code and may change without notice.
 - It does not read your password or login token, and has no analytics or network code of its own.
 

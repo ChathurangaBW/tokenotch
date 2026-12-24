@@ -23,6 +23,7 @@ import Foundation
     expect("prints the same rounded numbers as Claude", reply("s1", 2.6, 15.2, at: now - 60) == "5h 3% · week 16%")
     s.apply(LiveFeed.read(feed))
     expect("live numbers replace older saved ones", s.weekly?.percent == 16 && s.session?.percent == 3 && s.isLive)
+    expect("live numbers don't put off the real check", s.mayRefresh(.scheduled(every: 300)) && s.mayRefresh(.opened))
     s.load(); expect("re-reading the older file doesn't undo them", s.weekly?.percent == 16)
     _ = reply("s2", 5, 17, at: now - 30); _ = reply("s1", 2.6, 15.2, at: now - 10)
     s.apply(LiveFeed.read(feed)); expect("an idle session can't bring back old numbers", s.weekly?.percent == 17)

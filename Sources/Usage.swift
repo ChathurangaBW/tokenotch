@@ -247,12 +247,13 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
     /// Claude refuses usage checks that come too often, so space them out and back off after a refusal.
     func mayRefresh(_ reason: Reason, now: Date = Date()) -> Bool {
         let sinceTry = now.timeIntervalSince(lastTry ?? .distantPast)
-        let age = now.timeIntervalSince(fetchedAt ?? .distantPast)
+        // Counts real checks only, including Claude Code's own. Live numbers must not put one off: a session can
+        // repeat old numbers, and doesn't hear about usage elsewhere until its next reply.
+        let age = now.timeIntervalSince(cacheStamp ?? .distantPast)
         switch reason {
         case .manual: return sinceTry >= 60 && age >= 60
         case .opened: return sinceTry >= 60 && age >= 60 && failures == 0
         case .scheduled(let every):
-            // `age` also counts updates made by Claude Code itself.
             return min(sinceTry, age) >= every && sinceTry >= every * pow(2, Double(min(failures, 3)))
         }
     }

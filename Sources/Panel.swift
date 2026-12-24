@@ -163,7 +163,8 @@ struct NotchView: View {
     @ObservedObject var manager: AccountManager
     @ObservedObject var state: PanelState
     private var store: UsageStore { manager.selected }
-    @AppStorage("secondBar") private var secondBar = "month"
+    @AppStorage("secondBar") private var secondBar = "session"
+    @AppStorage("menuBarActivity") private var menuBarActivity = false
     @State private var contentHeight: CGFloat = 420
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -272,9 +273,10 @@ struct NotchView: View {
                         Button("About Tokenotch…") { showAbout() }
                         Button("Tokenotch on GitHub") { NSWorkspace.shared.open(AppInfo.repo) }
                         Divider()
-                        Picker("Second menu bar meter", selection: $secondBar) {
-                            Text("Monthly").tag("month"); Text("Current session").tag("session")
+                        Picker("Menu bar shows", selection: $secondBar) {
+                            Text("Session and Weekly").tag("session"); Text("Weekly and Monthly").tag("month")
                         }
+                        Toggle("Activity line in menu bar", isOn: $menuBarActivity).disabled(secondBar == "month")
                         Toggle("Live sync with Claude Code", isOn: Binding(get: { manager.liveOn }, set: { manager.setLive($0) }))
                         Toggle("Open at login", isOn: Binding(get: { atLogin }, set: { on in
                             do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }

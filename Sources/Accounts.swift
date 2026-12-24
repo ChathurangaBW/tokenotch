@@ -52,12 +52,12 @@ import Darwin
         timers.append(.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.stores.forEach { $0.tick() }; self?.readLive() } })
         watchLive()
-        // The account on show syncs every 5 minutes (15 while Live sync feeds it), the others every 15.
+        // The account on show is checked every 5 minutes, also while Live sync feeds it, and the others every 15.
         timers.append(.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if ClaudeCLI.path == nil { self.locateAgain() }
-                for s in self.stores { s.refresh(.scheduled(every: s === self.selected && !s.isLive ? 300 : 900)) }
+                for s in self.stores { s.refresh(.scheduled(every: s === self.selected ? 300 : 900)) }
             } })
         timers.forEach { $0.tolerance = $0.timeInterval / 5 } // lets macOS group wake-ups to save battery
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in

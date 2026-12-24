@@ -68,7 +68,7 @@ final class NotchPanel: NSPanel {
             self?.state.activity.isViewed = open; self?.syncActivity() } } }.store(in: &bag)
         // The menu bar only changes with each reading if it shows the graph.
         state.activity.updates.sink { [weak self] in
-            if UserDefaults.standard.string(forKey: "secondBar") == "session" { self?.draw() } }.store(in: &bag)
+            if Self.showsActivity { self?.draw() } }.store(in: &bag)
         manager.start(); draw()
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -92,9 +92,14 @@ final class NotchPanel: NSPanel {
         old.filter { !$0.isTerminated }.forEach { $0.forceTerminate() }
     }
 
+    /// The menu bar shows the session and weekly limits, as Claude does, or the weekly limit and the monthly estimate.
+    static var showsSession: Bool { UserDefaults.standard.string(forKey: "secondBar") != "month" }
+    /// The activity line over the session bar is off unless chosen: it needs a CPU reading every second.
+    static var showsActivity: Bool { showsSession && UserDefaults.standard.bool(forKey: "menuBarActivity") }
+
     /// Starts or stops the activity readings: needed while the dropdown is open, or for the menu bar graph.
     func syncActivity() {
-        if state.open || UserDefaults.standard.string(forKey: "secondBar") == "session" { state.activity.start() } else { state.activity.stop() }
+        if state.open || Self.showsActivity { state.activity.start() } else { state.activity.stop() }
     }
 
     /// How bright a colour looks, 0 (black) to 1 (white).
@@ -122,13 +127,13 @@ final class NotchPanel: NSPanel {
 
     func draw() {
         guard let button = item?.button else { return }
-        let useSession = UserDefaults.standard.string(forKey: "secondBar") == "session"
+        let useSession = Self.showsSession, showActivity = Self.showsActivity
         syncActivity()
         // The session limit is shared by Claude Code and the Claude app, so the menu bar line adds them together.
         let recent = state.activity.recent.total.suffix(30).map { $0 }
         let known = store.weekly != nil
-        let second = useSession ? store.session?.percent : known ? store.month.percent() : nil
-        let rows: [(String, Double?)] = [("W", store.weekly?.percent), (useSession ? "S" : "M", second)]
+        let week = ("W", store.weekly?.percent)
+        let rows: [(String, Double?)] = useSession ? [("S", store.session?.percent), week] : [week, ("M", known ? store.month.percent() : nil)]
         let (warning, critical, icon) = (store.warning, store.critical, sparkImage)
         var ink = NSColor.white
         button.effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -136,7 +141,7 @@ final class NotchPanel: NSPanel {
 
         // Setting the image re-fires the appearance observer, so only draw real changes.
         let turn = angle
-        let activityKey = useSession ? "\(recent.map { Int($0) })" : ""
+        let activityKey = showActivity ? "\(recent.map { Int($0) })" : ""
         let key = "\(manager.stores.count) \(store.identity) \(turn) \(rows) \(warning) \(critical) \(ink) \(activityKey)"
         guard key != drawn else { return }
         drawn = key
@@ -167,21 +172,24 @@ final class NotchPanel: NSPanel {
                 NSBezierPath(roundedRect: track, xRadius: 2.5, yRadius: 2.5).fill()
                 if let p = row.1, p > 0 {
                     (p >= critical ? NSColor.systemRed : p >= warning ? .systemOrange : ink).setFill()
-                    let fill = NSRect(x: 34, y: y + 2, width: max(5, 40 * min(p, 100) / 100), height: 5)
-                    NSBezierPath(roundedRect: fill, xRadius: 2.5, yRadius: 2.5).fill()
+                    // Cut to the track's shape, so the length is exact for small numbers too.
+                    NSGraphicsContext.saveGraphicsState()
+                    NSBezierPath(roundedRect: track, xRadius: 2.5, yRadius: 2.5).addClip()
+                    NSRect(x: 34, y: y + 2, width: max(1.5, 40 * min(p, 100) / 100), height: 5).fill()
+                    NSGraphicsContext.restoreGraphicsState()
                 }
                 let t = NSAttributedString(string: row.1.map { "\(Int($0.rounded()))%" } ?? "–", attributes: attrs)
                 t.draw(at: .init(x: (108 - t.size().width).rounded(.down), y: y - 1))
             }
-            if useSession { // one line over the session bar
-                let p = second ?? 0
+            if showActivity { // one line over the session bar
+                let p = rows[0].1 ?? 0
                 let barColor = p >= critical ? NSColor.systemRed : p >= warning ? .systemOrange : ink
-                Self.drawActivity(recent, in: NSRect(x: 34, y: 2.5, width: 40, height: 7), over: barColor)
+                Self.drawActivity(recent, in: NSRect(x: 34, y: 13.5, width: 40, height: 7), over: barColor)
             }
         }
         button.image = img
         func spoken(_ p: Double?) -> String { p.map { "\(Int($0.rounded()))%" } ?? "unknown" }
-        let label = "Claude usage: weekly \(spoken(rows[0].1)), \(useSession ? "session" : "monthly estimate") \(spoken(second))"
+        let label = "Claude usage: " + (useSession ? "session \(spoken(rows[0].1)), weekly \(spoken(rows[1].1))" : "weekly \(spoken(rows[0].1)), monthly estimate \(spoken(rows[1].1))")
             + (manager.stores.count > 1 ? " (\(store.account.email))" : "")
         if button.toolTip != label { button.setAccessibilityLabel(label); button.toolTip = label }
     }
