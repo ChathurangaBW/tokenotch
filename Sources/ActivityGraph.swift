@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Cool colours that stand out from the warm usage bars.
@@ -50,41 +51,62 @@ struct ActivityGraph: View {
 }
 
 /// The graph itself. It only redraws when the readings change, not while it glides.
-private struct ActivityCanvas: View, Equatable {
+/// Drawn with Core Graphics: a SwiftUI `Canvas` starts the GPU renderer, which keeps about 5 MB and briefly needs 50 MB when opened.
+private struct ActivityCanvas: NSViewRepresentable, Equatable {
     let code: [Double], desktop: [Double], step: Double
 
-    var body: some View { Canvas { gc, size in draw(&gc, size) } }
-
-    private func draw(_ gc: inout GraphicsContext, _ size: CGSize) {
-        let mid = size.height / 2, room = mid - 3
-        gc.fill(Path(CGRect(x: 0, y: mid - 0.25, width: size.width, height: 0.5)), with: .color(.white.opacity(0.18)))
-        series(&gc, size, code, up: true, color: codeColor, mid: mid, room: room)
-        series(&gc, size, desktop, up: false, color: desktopColor, mid: mid, room: room)
+    func makeNSView(context: Context) -> ActivityGraphView { ActivityGraphView() }
+    func updateNSView(_ v: ActivityGraphView, context: Context) {
+        guard v.graph != self else { return }
+        v.graph = self; v.needsDisplay = true
     }
 
-    private func series(_ gc: inout GraphicsContext, _ size: CGSize, _ values: [Double], up: Bool, color: Color,
-                        mid: Double, room: Double) {
+    func draw(_ gc: CGContext, _ size: CGSize) {
+        let mid = size.height / 2, room = mid - 3
+        gc.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.18))
+        gc.fill(CGRect(x: 0, y: mid - 0.25, width: size.width, height: 0.5))
+        series(gc, code, up: true, color: codeColor, mid: mid, room: room)
+        series(gc, desktop, up: false, color: desktopColor, mid: mid, room: room)
+    }
+
+    private func series(_ gc: CGContext, _ values: [Double], up: Bool, color: Color, mid: Double, room: Double) {
         let pts = values.enumerated().map { i, v in
             CGPoint(x: Double(i) * step, y: mid + (up ? -1 : 1) * ActivityRules.level(v) * room)
         }
         guard let first = pts.first, let last = pts.last else { return }
+        func shade(_ alpha: Double) -> CGColor { NSColor(color).withAlphaComponent(alpha).cgColor }
         // A smooth curve through the middle of each pair of points.
-        var line = Path(); line.move(to: first)
+        let line = CGMutablePath(); line.move(to: first)
         for i in 1..<pts.count {
             let a = pts[i - 1], b = pts[i], m = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
             line.addQuadCurve(to: m, control: a)
         }
         line.addLine(to: last)
         line.addLine(to: CGPoint(x: last.x + step + 2, y: last.y)) // holds the newest value until the next reading
-        var area = line
+        let area = CGMutablePath(); area.addPath(line)
         area.addLine(to: CGPoint(x: last.x + step + 2, y: mid)); area.addLine(to: CGPoint(x: first.x, y: mid)); area.closeSubpath()
-        let edge = CGPoint(x: 0, y: up ? mid - room : mid + room)
-        gc.fill(area, with: .linearGradient(Gradient(colors: [color.opacity(0.55), color.opacity(0.04)]),
-                                            startPoint: edge, endPoint: CGPoint(x: 0, y: mid)))
-        gc.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+        if let fade = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [shade(0.55), shade(0.04)] as CFArray, locations: nil) {
+            gc.saveGState(); gc.addPath(area); gc.clip()
+            gc.drawLinearGradient(fade, start: CGPoint(x: 0, y: up ? mid - room : mid + room), end: CGPoint(x: 0, y: mid),
+                                  options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            gc.restoreGState()
+        }
+        gc.setStrokeColor(shade(1)); gc.setLineWidth(1.6); gc.setLineCap(.round); gc.setLineJoin(.round)
+        gc.addPath(line); gc.strokePath()
         // A bright dot on the newest reading.
         let dot = CGRect(x: last.x - 3, y: last.y - 2.5, width: 5, height: 5)
-        gc.fill(Path(ellipseIn: dot.insetBy(dx: -2, dy: -2)), with: .color(color.opacity(0.25)))
-        gc.fill(Path(ellipseIn: dot), with: .color(color))
+        gc.setFillColor(shade(0.25)); gc.fillEllipse(in: dot.insetBy(dx: -2, dy: -2))
+        gc.setFillColor(shade(1)); gc.fillEllipse(in: dot)
+    }
+}
+
+private final class ActivityGraphView: NSView {
+    var graph: ActivityCanvas?
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil } // the tooltip belongs to the SwiftUI view around it
+    override func setFrameSize(_ size: NSSize) { if size != frame.size { needsDisplay = true }; super.setFrameSize(size) }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let gc = NSGraphicsContext.current?.cgContext else { return }
+        graph?.draw(gc, bounds.size)
     }
 }

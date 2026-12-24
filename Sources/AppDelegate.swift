@@ -58,9 +58,7 @@ final class NotchPanel: NSPanel {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.onEscape = { [weak self] in self?.close() }
-        let host = NSHostingView(rootView: NotchView(manager: manager, state: state))
-        host.sizingOptions = []; host.safeAreaRegions = []
-        panel.contentView = host
+        panel.colorSpace = .sRGB // the display's own profile would keep several MB of colour tables in memory
 
         manager.objectWillChange.merge(with: NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in }.eraseToAnyPublisher())
             .debounce(for: .milliseconds(50), scheduler: RunLoop.main)
@@ -222,6 +220,15 @@ final class NotchPanel: NSPanel {
 
     @objc func toggle() { state.open ? close() : open() }
 
+    /// Builds the dropdown the first time it is needed: until then the app uses about a third less memory.
+    private func buildPanel() {
+        guard !(panel.contentView is NSHostingView<NotchView>) else { return }
+        let host = NSHostingView(rootView: NotchView(manager: manager, state: state))
+        host.sizingOptions = []; host.safeAreaRegions = []
+        panel.contentView = host
+        host.layoutSubtreeIfNeeded() // drawn closed once, so the first opening animates too
+    }
+
     func open() {
         let mouse = NSEvent.mouseLocation
         let icon = item.button?.window?.frame ?? .zero
@@ -235,6 +242,7 @@ final class NotchPanel: NSPanel {
         let anchor = screen.frame.intersects(icon) ? icon.midX : clicked != nil ? mouse.x : screen.frame.maxX
         state.notch = .init(width: max(60, icon.width), height: 0)
         panel.setFrame(PanelLayout.frame(screen: screen.frame, menuBar: menuBar(screen), anchorX: anchor), display: true)
+        buildPanel()
         panel.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { self.state.open = true }
         manager.refresh(.opened)
