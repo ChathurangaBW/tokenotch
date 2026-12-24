@@ -14,6 +14,10 @@ import Darwin
     @Published private(set) var notice: String?
     @Published private(set) var cliMissing = false
 
+    /// Called when an account gets close to a limit.
+    var onAlert: (LimitAlert) -> Void = { _ in }
+    private var alerted: AlertLog
+
     private let defaults: UserDefaults
     private let root: URL
     private var links: [String: AnyCancellable] = [:]
@@ -33,6 +37,7 @@ import Darwin
     init(defaults: UserDefaults = .standard, root: URL = AccountManager.supportDir, primaryConfig: URL? = nil) {
         self.defaults = defaults
         self.root = root
+        alerted = defaults.data(forKey: "alerted").flatMap { try? JSONDecoder().decode(AlertLog.self, from: $0) } ?? AlertLog()
         let primary = UsageStore(id: "default", dir: nil, defaults: defaults, config: primaryConfig)
         selected = primary
         add(primary)
@@ -50,7 +55,7 @@ import Darwin
         ClaudeCLI.locate { self.cliMissing = ClaudeCLI.path == nil; self.removeLeftovers(); self.stores.forEach { $0.refresh(.opened) } }
         // Cheap modification check: shows Claude Code's own updates within 2 seconds.
         timers.append(.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stores.forEach { $0.tick() }; self?.readLive() } })
+            MainActor.assumeIsolated { self?.stores.forEach { $0.tick() }; self?.readLive(); self?.checkAlerts() } })
         watchLive()
         // The account on show is checked every 5 minutes, also while Live sync feeds it, and the others every 15.
         timers.append(.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -82,6 +87,22 @@ import Darwin
         if changed != liveChanged { liveChanged = changed; samples = LiveFeed.read() }
         // Offered every time, so an account that was just added or switched to gets them too.
         stores.forEach { $0.apply(samples) }
+    }
+
+    /// Announces every account's session and weekly limit once at each of Claude's own warning levels.
+    func checkAlerts(now: Date = Date()) {
+        let before = alerted
+        for s in stores where !s.signedOut && !s.expired {
+            let who = s.identity.isEmpty ? s.id : s.identity
+            for (name, limit) in [("Session", s.session), ("Weekly", s.weekly)] {
+                guard let level = alerted.due("\(who) \(name)", limit, warning: s.warning, critical: s.critical, now: now), let limit, let reset = limit.resetsAt else { continue }
+                let pace = name == "Session" ? s.pace.text(now: now) : nil
+                onAlert(LimitAlert(id: "\(who) \(name)", title: "\(name) limit: \(Int(limit.percent.rounded()))% used",
+                                   body: "Resets in \(span(reset.timeIntervalSince(now)))." + (pace.map { " \($0)." } ?? ""),
+                                   account: stores.count > 1 ? s.account.email : nil, critical: level == 2, until: reset))
+            }
+        }
+        if alerted != before { defaults.set(try? JSONEncoder().encode(alerted), forKey: "alerted") }
     }
 
     /// Turns Live sync on or off from the gear menu, and explains in the panel if Claude Code's settings can't be changed.

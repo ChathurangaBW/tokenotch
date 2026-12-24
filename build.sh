@@ -4,7 +4,7 @@ set -e
 cd "${0:A:h}"
 APP="$PWD/build/Tokenotch.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/MenuBarIcon.png "$APP/Contents/Resources/"
 for arch in arm64 x86_64; do
   swiftc -O -swift-version 5 -target $arch-apple-macosx14.0 Sources/*.swift -o build/Tokenotch-$arch &
   pids+=($!)
@@ -20,8 +20,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleIdentifier</key><string>io.github.chathurangabw.tokenotch</string>
 <key>CFBundleName</key><string>Tokenotch</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.4.4</string>
-<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleShortVersionString</key><string>1.5.0</string>
+<key>CFBundleVersion</key><string>14</string>
 <key>NSHumanReadableCopyright</key><string>© 2026 ChathurangaBW. MIT License.</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
