@@ -201,7 +201,8 @@ import Darwin
 
     private func discard(_ store: UsageStore) {
         store.retired = true
-        guard let dir = store.dir, dir.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL else { return }
+        // Compared as paths: the URL of a folder that didn't exist yet at launch has no slash at the end, so equal folders could differ.
+        guard let dir = store.dir, dir.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path else { return }
         let delete: @MainActor (Int32) -> Void = { _ in try? FileManager.default.removeItem(at: dir) }
         // Sign out first, so no login is left behind in the keychain.
         if ClaudeCLI.run(["auth", "logout"], configDir: dir, done: delete) == nil { delete(0) }
