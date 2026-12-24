@@ -163,7 +163,7 @@ private final class SnowView: NSView {
             func r(_ k: Double) -> Double { let s = sin(Double(i + seed * 100) * 12.9898 + k * 78.233) * 43758.5453; return s - s.rounded(.down) }
             let size = (seed == 0 ? 1.5 : 2.5) + r(1) * 1.5 // the faster layer has the bigger flakes, as if nearer
             let x = r(2) * w, y = r(3) * h
-            gc.setFillColor(CGColor(gray: 1, alpha: 0.35 + r(4) * 0.45))
+            gc.setFillColor(CGColor(gray: 1, alpha: 0.15 + r(4) * 0.2)) // faint, so a flake behind a number never changes how it reads
             for bottom in [y, y + h] { gc.fillEllipse(in: CGRect(x: x, y: bottom, width: size, height: size)) }
         }
         return gc.makeImage()

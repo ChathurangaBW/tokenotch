@@ -30,7 +30,7 @@ Unofficial project, not affiliated with or endorsed by Anthropic. Screenshots us
   </tr>
   <tr>
     <td align="center"><img src="docs/accounts.png" width="380" alt="Account menu listing two accounts with Add Account and Remove Account"><br><b>Multiple accounts</b><br>Click your name to switch, add or remove</td>
-    <td align="center"><img src="docs/sign-in.png" width="380" alt="Sign-in screen with Copy Link, Paste Code and Cancel buttons"><br><b>Secure sign-in</b><br>On Claude's own page, with a subscription or SSO</td>
+    <td align="center"><img src="docs/christmas.png" width="380" alt="Dropdown in the Christmas theme with falling snow, candy-cane bars and Clawd in a Santa hat"><br><b>Christmas theme</b><br>Choose it under Theme in the gear menu</td>
   </tr>
 </table>
 </div>
@@ -93,7 +93,7 @@ The top of the dropdown has a live graph of what is happening right now. Claude 
 Under the graph, a line tells you how many Claude Code sessions are open and how many of them are working on something right now. On the right, `Today` is how many different sessions Tokenotch has seen since midnight and `peak` is the most it saw at once. Today's numbers are kept in Tokenotch's own settings and start again each day.
 
 <div align="center">
-<img src="docs/sessions.png" width="380" alt="Dropdown with the line 2 sessions, 1 working, and Today 6, peak 3, under the CPU graph">
+<img src="docs/sessions.png" width="380" alt="The line under the CPU graph, showing how many sessions are open and working, today's total and the peak">
 </div>
 
 - The numbers come from Claude Code itself: it keeps a small file for each open session in `~/.claude/sessions`, which says whether that session is busy or idle. The searches and helpers Claude Code starts are not counted as sessions.
@@ -120,6 +120,10 @@ Turn on **Live sync with Claude Code** in the gear menu to see new numbers right
 
 Tokenotch starts with the account Claude Code is signed in to. Click the name in the dropdown to switch accounts, or choose **Add Account** to sign in to another with a Claude subscription or single sign-on (SSO).
 
+<div align="center">
+<img src="docs/sign-in.png" width="380" alt="Sign-in screen with Copy Link, Paste Code and Cancel buttons">
+</div>
+
 - Sign-in happens on Claude's own page, through the official `claude auth login` command.
 - The page uses whichever Claude account your browser is signed in to. To add a different one, choose **Copy Link**, open it in a private window, then use **Paste Code** if the page shows a code.
 - Each added account has its own folder in `~/Library/Application Support/Tokenotch/accounts`, separate from your normal Claude Code login. **Remove Account** signs it out and deletes that folder.
@@ -138,6 +142,7 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 | Gear > Menu bar shows | **Session and Weekly** (the limits Claude shows) or **Weekly and Monthly** (an estimate) |
 | Gear > Activity line in menu bar | Draws a small line of recent CPU activity over the session bar. Off by default |
 | Gear > About Tokenotch | See the version and project details |
+| Gear > Theme | **Standard** or **Christmas**, with falling snow, candy-cane bars and Clawd in a Santa hat |
 | Gear > Live sync with Claude Code | Update after every Claude Code reply |
 | Gear > Open at login | Start Tokenotch with your Mac |
 
@@ -169,6 +174,7 @@ Prefer Xcode? Open `Tokenotch.xcodeproj` and run the **Tokenotch** or **Tests** 
 | `Usage.swift` | One account's numbers and the monthly estimate |
 | `About.swift` | Version, author and repository details, and the About window |
 | `Activity.swift`, `ActivityGraph.swift` | Live activity readings and the graph |
+| `Theme.swift` | The Christmas theme |
 | `Live.swift` | Live sync samples and the Claude Code settings entry |
 | `CLI.swift` | Finds and runs Claude Code |
 | `DevTools.swift` | `--open`, `--pin-open`, `--fake-activity`, `--demo-config <file>` and `--snapshot <folder>` for development |
@@ -177,7 +183,8 @@ Prefer Xcode? Open `Tokenotch.xcodeproj` and run the **Tokenotch** or **Tests** 
 
 <table>
   <tr>
-    <td align="center"><a href="https://github.com/todddube"><img src="https://github.com/todddube.png?size=128" width="64" alt="Todd Dube"><br><b>Todd Dube</b></a><br>Activity graph, About window,<br>newest copy takes over</td>
+    <td align="center"><a href="https://github.com/todddube"><img src="https://github.com/todddube.png?size=128" width="64" alt="Todd Dube"><br><b>Todd Dube</b></a><br>Activity graph, session counter,<br>About window, Xcode project,<br>newest copy takes over</td>
+    <td align="center"><a href="https://github.com/T0ZSKY"><img src="https://github.com/T0ZSKY.png?size=128" width="64" alt="Tom Limon"><br><b>Tom Limon</b></a><br>Christmas theme</td>
   </tr>
 </table>
 

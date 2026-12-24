@@ -299,10 +299,10 @@ struct SessionStats: Equatable, Codable {
         guard timer == nil else { return }
         watcher?.invalidate(); watcher = nil
         // Don't show the minute from the last time as if it were now.
-        recent = ActivityHistory(); recentLatest = ActivitySample()
+        // The first sample is a baseline, so the first real reading covers one second. It has no CPU use yet, but does have the open sessions.
+        recent = ActivityHistory(); recentLatest = fake ? synthetic() : sampler.sample()
+        note(recentLatest)
         if isViewed { history = recent; latest = recentLatest }
-        let baseline = sampler.sample()
-        if !fake { note(baseline) } // a baseline, so the first real reading covers one second; its sessions still count
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
