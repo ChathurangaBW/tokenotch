@@ -3,7 +3,8 @@ import Foundation
 @MainActor func accountTests() {
     let fm = FileManager.default
     let tmp = fm.temporaryDirectory.appendingPathComponent("tokenotch-tests-\(UUID().uuidString)")
-    let root = tmp.appendingPathComponent("accounts"), primary = tmp.appendingPathComponent("primary/.claude.json")
+    // As at a first launch, when the folder doesn't exist yet: its URL then has no slash at the end.
+    let root = URL(fileURLWithPath: tmp.path + "/accounts", isDirectory: false), primary = tmp.appendingPathComponent("primary/.claude.json")
     let suite = "tokenotch-tests-\(getpid())", defaults = cleanDefaults(suite)
     defer { try? fm.removeItem(at: tmp); defaults.removePersistentDomain(forName: suite) }
     try! fm.createDirectory(at: primary.deletingLastPathComponent(), withIntermediateDirectories: true)

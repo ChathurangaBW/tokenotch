@@ -19,6 +19,15 @@ jobs:
         run: ./test.sh
       - name: Typecheck in Swift 6 mode
         run: swiftc -typecheck -swift-version 6 -target arm64-apple-macosx14.0 Sources/*.swift
+      - name: Build and test with the Xcode project
+        run: |
+          for scheme in Tokenotch Tests; do
+            xcodebuild -quiet -project Tokenotch.xcodeproj -scheme $scheme -configuration Release -derivedDataPath build/xcode build
+          done
+          app=build/xcode/Build/Products/Release/Tokenotch.app
+          codesign --verify --strict $app
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' $app/Contents/Info.plist)" = io.github.chathurangabw.tokenotch
+          build/xcode/Build/Products/Release/Tests
       - name: Build for Apple silicon and Intel
         run: |
           ./build.sh --zip

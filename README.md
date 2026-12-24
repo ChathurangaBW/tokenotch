@@ -30,7 +30,7 @@ Unofficial project, not affiliated with or endorsed by Anthropic. Screenshots us
   </tr>
   <tr>
     <td align="center"><img src="docs/accounts.png" width="380" alt="Account menu listing two accounts with Add Account and Remove Account"><br><b>Multiple accounts</b><br>Click your name to switch, add or remove</td>
-    <td align="center"><img src="docs/sign-in.png" width="380" alt="Sign-in screen with Copy Link, Paste Code and Cancel buttons"><br><b>Secure sign-in</b><br>On Claude's own page, with a subscription or SSO</td>
+    <td align="center"><img src="docs/christmas.png" width="380" alt="Dropdown in the Christmas theme with falling snow, candy-cane bars and Clawd in a Santa hat"><br><b>Christmas theme</b><br>Choose it under Theme in the gear menu</td>
   </tr>
 </table>
 </div>
@@ -80,13 +80,26 @@ The top of the dropdown has a live graph of what is happening right now. Claude 
 </table>
 </div>
 
-- The percentages are processor use, not your usage limit. It measures the CPU time of the `claude` command and of the Claude app and its helpers, the same numbers Activity Monitor shows. It reads no conversations, files or network traffic, and needs no permissions.
-- It only samples, once a second, while the dropdown is open, so it costs nothing the rest of the time.
+- The percentages are processor use, not your usage limit. It measures the CPU time of the `claude` command and of the Claude app and its helpers, the same numbers Activity Monitor shows. It reads no conversations or network traffic, and needs no permissions.
+- It only samples, once a second, while the dropdown is open. The rest of the time it only looks for Claude Code sessions, once a minute, which takes well under a millisecond.
 - If you turn on **Activity line in menu bar** in the gear menu, a single tiny line for the last 30 seconds (Claude Code and the Claude app added together) is drawn right over the session bar in the menu bar too. It is dark over a light bar and light over a dark one, so it always stands out. Tokenotch then samples all the time, which is a very small cost.
 
 <div align="center">
 <img src="docs/menubar-activity.png" width="260" alt="Menu bar item with a single activity line over the session bar">
 </div>
+
+### Sessions
+
+Under the graph, a line tells you how many Claude Code sessions are open and how many of them are working on something right now. On the right, `Today` is how many different sessions Tokenotch has seen since midnight and `peak` is the most it saw at once. Today's numbers are kept in Tokenotch's own settings and start again each day.
+
+<div align="center">
+<img src="docs/sessions.png" width="380" alt="The line under the CPU graph, showing how many sessions are open and working, today's total and the peak">
+</div>
+
+- The numbers come from Claude Code itself: it keeps a small file for each open session in `~/.claude/sessions`, which says whether that session is busy or idle. The searches and helpers Claude Code starts are not counted as sessions.
+- If a session has no such file, Tokenotch goes by the running `claude` process, and calls it working when it uses at least 3% of a core.
+- Today's numbers only include sessions that were running when Tokenotch looked, so a session that starts and ends within a minute can be missed. Treat `peak` as a lower bound.
+- From those files it reads only the process id, the start time and the busy or idle status, never the conversations.
 
 The dropdown itself always uses a dark look, so it reads the same in light and dark mode. The menu bar line follows the bar it sits on: dark over a light bar, light over a dark one, with a thin opposite edge so it also shows over the dim track and over the orange and red warning colours.
 
@@ -107,6 +120,10 @@ Turn on **Live sync with Claude Code** in the gear menu to see new numbers right
 
 Tokenotch starts with the account Claude Code is signed in to. Click the name in the dropdown to switch accounts, or choose **Add Account** to sign in to another with a Claude subscription or single sign-on (SSO).
 
+<div align="center">
+<img src="docs/sign-in.png" width="380" alt="Sign-in screen with Copy Link, Paste Code and Cancel buttons">
+</div>
+
 - Sign-in happens on Claude's own page, through the official `claude auth login` command.
 - The page uses whichever Claude account your browser is signed in to. To add a different one, choose **Copy Link**, open it in a private window, then use **Paste Code** if the page shows a code.
 - Each added account has its own folder in `~/Library/Application Support/Tokenotch/accounts`, separate from your normal Claude Code login. **Remove Account** signs it out and deletes that folder.
@@ -125,6 +142,7 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 | Gear > Menu bar shows | **Session and Weekly** (the limits Claude shows) or **Weekly and Monthly** (an estimate) |
 | Gear > Activity line in menu bar | Draws a small line of recent CPU activity over the session bar. Off by default |
 | Gear > About Tokenotch | See the version and project details |
+| Gear > Theme | **Standard** or **Christmas**, with falling snow, candy-cane bars and Clawd in a Santa hat |
 | Gear > Live sync with Claude Code | Update after every Claude Code reply |
 | Gear > Open at login | Start Tokenotch with your Mac |
 
@@ -145,6 +163,8 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 
 `./test.sh` runs the tests, using a stand-in for Claude Code so no real account is touched. `./build.sh --zip` packages a release.
 
+Prefer Xcode? Open `Tokenotch.xcodeproj` and run the **Tokenotch** or **Tests** scheme. Quit the installed copy first, because both use the same app ID. The project is made from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen): after adding a file, or for a new version, update it there and run `xcodegen`. `./test.sh` tells you when it doesn't match `build.sh`.
+
 | File | Responsibility |
 |---|---|
 | `main.swift` | Entry point: the app, or the status line command |
@@ -154,6 +174,7 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 | `Usage.swift` | One account's numbers and the monthly estimate |
 | `About.swift` | Version, author and repository details, and the About window |
 | `Activity.swift`, `ActivityGraph.swift` | Live activity readings and the graph |
+| `Theme.swift` | The Christmas theme |
 | `Live.swift` | Live sync samples and the Claude Code settings entry |
 | `CLI.swift` | Finds and runs Claude Code |
 | `DevTools.swift` | `--open`, `--pin-open`, `--fake-activity`, `--demo-config <file>` and `--snapshot <folder>` for development |
@@ -162,7 +183,8 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 
 <table>
   <tr>
-    <td align="center"><a href="https://github.com/todddube"><img src="https://github.com/todddube.png?size=128" width="64" alt="Todd Dube"><br><b>Todd Dube</b></a><br>Activity graph, About window,<br>newest copy takes over</td>
+    <td align="center"><a href="https://github.com/todddube"><img src="https://github.com/todddube.png?size=128" width="64" alt="Todd Dube"><br><b>Todd Dube</b></a><br>Activity graph, session counter,<br>About window, Xcode project,<br>newest copy takes over</td>
+    <td align="center"><a href="https://github.com/T0ZSKY"><img src="https://github.com/T0ZSKY.png?size=128" width="64" alt="Tom Limon"><br><b>Tom Limon</b></a><br>Christmas theme</td>
   </tr>
 </table>
 

@@ -76,6 +76,7 @@ struct Meter: View {
     var caption: String? = nil
     /// How much of the period has passed, 0 to 1. Usage left of the mark is on pace.
     var pace: Double? = nil
+    @AppStorage("theme") private var theme = "default"
     var body: some View {
         let v = percent ?? 0
         let color = v >= critical ? Color.red : v >= warning ? .orange : coral
@@ -90,7 +91,13 @@ struct Meter: View {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.22))
-                    Capsule().fill(color).frame(width: open && v > 0 ? max(5, g.size.width * min(v, 100) / 100) : 0)
+                    // The stripes sweep in from the left when the Christmas theme is chosen.
+                    Capsule().fill(color)
+                        .overlay(Capsule().fill(ImagePaint(image: Image(nsImage: candyStripes))).mask(alignment: .leading) {
+                            Rectangle().scaleEffect(x: theme == "christmas" && v < warning ? 1 : 0, anchor: .leading)
+                        })
+                        .frame(width: open && v > 0 ? max(5, g.size.width * min(v, 100) / 100) : 0)
+                        .animation(.easeInOut(duration: 0.7), value: theme)
                     if let pace {
                         Capsule().fill(.white).frame(width: 2, height: 8)
                             .offset(x: (g.size.width * pace).rounded() - 1)
@@ -165,6 +172,7 @@ struct NotchView: View {
     private var store: UsageStore { manager.selected }
     @AppStorage("secondBar") private var secondBar = "session"
     @AppStorage("menuBarActivity") private var menuBarActivity = false
+    @AppStorage("theme") private var theme = "default"
     @State private var contentHeight: CGFloat = 420
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -174,6 +182,14 @@ struct NotchView: View {
         ZStack(alignment: .top) {
             // Effects stay on the background only: applied to the text they rasterise and blur it.
             PanelBackground(open: open).opacity(open ? 1 : 0)
+            if theme == "christmas" {
+                ZStack(alignment: .bottom) {
+                    Snow(open: open)
+                    SnowDrift().fill(.white.opacity(0.85)).frame(height: 9)
+                }
+                .opacity(open ? 1 : 0).clipShape(RoundedRectangle(cornerRadius: Glass.radius, style: .continuous))
+                .transition(.opacity)
+            }
             content
                 .frame(width: PanelLayout.panelWidth)
                 .fixedSize(horizontal: false, vertical: true)
@@ -187,6 +203,7 @@ struct NotchView: View {
         }
         .frame(width: open ? PanelLayout.panelWidth : state.notch.width + 10, height: open ? contentHeight : state.notch.height, alignment: .top)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.78), value: open)
+        .animation(.easeInOut(duration: 0.8), value: theme)
         .animation(.spring(response: 0.35), value: contentHeight)
         .padding(.top, PanelLayout.menuBarGap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -195,6 +212,11 @@ struct NotchView: View {
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .ignoresSafeArea()
+    }
+
+    private var themeSwap: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .offset(y: -40).combined(with: .opacity),
+                                              removal: .scale(scale: 0.2).combined(with: .opacity))
     }
 
     /// Closes the dropdown, which floats above ordinary windows, and then shows About.
@@ -229,7 +251,12 @@ struct NotchView: View {
         TimelineView(.periodic(from: .now, by: state.open ? 1 : 3600)) { ctx in
             VStack(alignment: .leading, spacing: 13) {
                 HStack(spacing: 10) {
-                    Spark(open: state.open, refreshing: store.refreshing)
+                    // Clawd drops in with a bounce while the spark shrinks away, and the other way round.
+                    ZStack {
+                        if theme == "christmas" { SantaClawd(open: state.open).transition(themeSwap) }
+                        else { Spark(open: state.open, refreshing: store.refreshing).transition(themeSwap) }
+                    }
+                    .animation(reduceMotion ? .easeInOut(duration: 0.3) : .spring(response: 0.55, dampingFraction: 0.55), value: theme)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(alignment: .firstTextBaseline) {
                             accountMenu
@@ -277,6 +304,9 @@ struct NotchView: View {
                             Text("Session and Weekly").tag("session"); Text("Weekly and Monthly").tag("month")
                         }
                         Toggle("Activity line in menu bar", isOn: $menuBarActivity).disabled(secondBar == "month")
+                        Picker("Theme", selection: $theme) {
+                            Text("Standard").tag("default"); Text("Christmas").tag("christmas")
+                        }
                         Toggle("Live sync with Claude Code", isOn: Binding(get: { manager.liveOn }, set: { manager.setLive($0) }))
                         Toggle("Open at login", isOn: Binding(get: { atLogin }, set: { on in
                             do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }

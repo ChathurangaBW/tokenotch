@@ -38,7 +38,24 @@ struct ActivityGraph: View {
             .accessibilityElement()
             .accessibilityLabel("CPU activity")
             .accessibilityValue("Claude Code \(ActivityRules.label(percent: monitor.latest.code, running: monitor.latest.codeRunning)), Claude \(ActivityRules.label(percent: monitor.latest.desktop, running: monitor.latest.desktopRunning))")
+            sessionsRow
         }
+    }
+
+    /// How many Claude Code sessions are open and working now, and today's totals.
+    private var sessionsRow: some View {
+        let now = ActivityRules.sessionsLabel(sessions: monitor.latest.codeSessions, working: monitor.latest.codeWorking)
+        let today = "Today \(monitor.stats.sessions) · peak \(monitor.stats.peak)"
+        return HStack {
+            Text(now)
+            Spacer(minLength: 4)
+            Text(today)
+        }
+        .font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+        .help("Claude Code sessions open on this Mac, and how many are working on something right now. Today counts the different sessions Tokenotch saw, and peak is the most at once. While this is closed it looks once a minute, so a shorter session can be missed.")
+        .accessibilityElement()
+        .accessibilityLabel("Claude Code sessions")
+        .accessibilityValue("\(now). Today \(monitor.stats.sessions) seen, peak \(monitor.stats.peak) at once")
     }
 
     private func legend(_ name: String, _ color: Color, _ percent: Double, _ running: Bool) -> some View {
