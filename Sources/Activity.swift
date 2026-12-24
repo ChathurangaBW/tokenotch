@@ -9,6 +9,11 @@ enum ActivityKind { case code, desktop }
 struct ActivitySample: Equatable {
     var code = 0.0, desktop = 0.0
     var codeRunning = false, desktopRunning = false
+    /// Claude Code processes seen (about one per session), each named by its process id and start time.
+    var codeIDs: Set<String> = []
+    /// How many of them used at least `ActivityRules.workingPercent` of a core during this reading. A process first seen in this reading never counts.
+    var codeWorking = 0
+    var codeSessions: Int { codeIDs.count }
 }
 
 /// The pure decisions behind the graph, kept apart from libproc so the tests can check them.
@@ -27,6 +32,14 @@ enum ActivityRules {
     /// Turns CPU use into a 0...1 height. The root keeps light activity visible next to a full core.
     static func level(_ percent: Double) -> Double { pow(min(max(percent, 0), 100) / 100, 0.5) }
 
+    /// A Claude Code session counts as working when it uses at least this share of a core. Waiting for a reply costs almost nothing.
+    static let workingPercent = 3.0
+
+    /// "3 sessions · 2 working", for the line under the graph.
+    static func sessionsLabel(sessions: Int, working: Int) -> String {
+        sessions == 0 ? "No sessions" : "\(sessions) session\(sessions == 1 ? "" : "s") · \(working) working"
+    }
+
     /// Words for the legend next to the graph.
     static func label(percent: Double, running: Bool) -> String {
         !running ? "off" : percent < 2 ? "idle" : "\(Int(percent.rounded()))%"
@@ -38,6 +51,7 @@ final class ActivitySampler {
     /// `started` tells a process from a later one that was given the same pid.
     private struct Tracked { var kind: ActivityKind?; var total: UInt64; var started: UInt64 }
     private var tracked: [pid_t: Tracked] = [:]
+    private var scanned: [pid_t: (started: UInt64, isCode: Bool)] = [:]
     private var lastAt: UInt64?
     private let ticksToNanos: Double
     private let ownParent: pid_t?
@@ -72,7 +86,7 @@ final class ActivitySampler {
         return ActivityRules.kind(name: text(name), path: text(path))
     }
 
-    /// The first call only sets a baseline and reports nothing running.
+    /// The first call only sets a baseline: it reports nothing running and no CPU, but does list the Claude Code processes in `codeIDs`.
     func sample() -> ActivitySample {
         let now = DispatchTime.now().uptimeNanoseconds
         let count = Int(proc_listallpids(nil, 0))
@@ -90,17 +104,42 @@ final class ActivitySampler {
             if tracked[pid]?.started != who.started {
                 let kind = who.mine ? classify(pid) : nil // other users' processes can't be measured and aren't ours to read
                 tracked[pid] = Tracked(kind: kind, total: kind == nil ? 0 : cpuTime(pid) ?? 0, started: who.started)
+                if kind == .code { out.codeIDs.insert("\(pid):\(who.started)") }
                 if kind != nil, lastAt != nil { markRunning(kind, &out) }
                 continue
             }
             guard let t = tracked[pid], let kind = t.kind, let total = cpuTime(pid) else { continue }
             let percent = elapsed > 0 && total >= t.total ? Double(total - t.total) / elapsed * 100 : 0
             tracked[pid]?.total = total
+            if kind == .code { out.codeIDs.insert("\(pid):\(t.started)") }
             guard lastAt != nil else { continue }
             markRunning(kind, &out)
-            if kind == .code { out.code += percent } else { out.desktop += percent }
+            if kind == .code {
+                out.code += percent
+                if percent >= ActivityRules.workingPercent { out.codeWorking += 1 }
+            } else { out.desktop += percent }
         }
         lastAt = now
+        return out
+    }
+
+    /// Claude Code sessions that exist right now, without measuring CPU. Only processes new since the last scan are looked
+    /// at by name, so after the first call it costs about half a millisecond. Keeps its own memory, apart from `sample()`.
+    func scanSessions() -> Set<String> {
+        let count = Int(proc_listallpids(nil, 0))
+        guard count > 0 else { return [] }
+        var pids = [pid_t](repeating: 0, count: count + 32)
+        let got = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
+        let alive = Set(pids.prefix(max(got, 0)).filter { $0 > 0 })
+        scanned = scanned.filter { alive.contains($0.key) }
+        var out = Set<String>()
+        for pid in alive {
+            guard let who = owner(pid) else { continue }
+            if scanned[pid]?.started != who.started {
+                scanned[pid] = (who.started, who.mine && classify(pid) == .code)
+            }
+            if scanned[pid]?.isCode == true { out.insert("\(pid):\(who.started)") }
+        }
         return out
     }
 
@@ -125,12 +164,43 @@ struct ActivityHistory: Equatable {
     }
 }
 
-/// Takes a reading once a second, while the dropdown is open or the menu bar shows the graph.
-/// The dropdown's copy only changes while it is on screen, so a hidden graph causes no drawing at all.
+/// Claude Code sessions seen today: how many different ones, and the most at once.
+/// Only what Tokenotch saw counts, so a session that began and ended between two readings is missed, and `peak` is a lower bound.
+struct SessionStats: Equatable, Codable {
+    var day = ""
+    var peak = 0
+    private(set) var seen: Set<String> = []
+    var sessions: Int { seen.count }
+
+    /// Adds a reading. Starts over when the day changes. Returns whether anything changed, so callers save only then.
+    @discardableResult
+    mutating func record(_ ids: Set<String>, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        let today = Self.dayKey(now, calendar)
+        var changed = false
+        if day != today { self = SessionStats(day: today); changed = true }
+        if !ids.isSubset(of: seen) { seen.formUnion(ids); changed = true }
+        if ids.count > peak { peak = ids.count; changed = true }
+        return changed
+    }
+
+    /// The local calendar day, as "2026-1-5" (no zero padding). Only ever compared for equality.
+    static func dayKey(_ date: Date, _ calendar: Calendar) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
+}
+
+/// Takes a reading once a second, while the dropdown is open or the menu bar shows the graph, and otherwise only looks for
+/// sessions once a minute. The dropdown's copy only changes while it is on screen, so a hidden graph causes no drawing at all.
 @MainActor final class ActivityMonitor: ObservableObject {
     /// What the dropdown draws. Updated only while it is viewed.
     @Published private(set) var history = ActivityHistory()
     @Published private(set) var latest = ActivitySample()
+    /// Today's session totals for the dropdown. Like `history`, updated only while it is viewed.
+    @Published private(set) var stats = SessionStats()
+    /// Always up to date, and saved to defaults under `statsKey` whenever it changes.
+    private var recentStats = SessionStats()
+    private static let statsKey = "sessionStats"
     /// Always up to date, for the menu bar.
     private(set) var recent = ActivityHistory()
     private var recentLatest = ActivitySample()
@@ -140,39 +210,75 @@ struct ActivityHistory: Equatable {
     let updates = PassthroughSubject<Void, Never>()
     /// Set while the dropdown is open. Showing it again brings its copy up to date at once.
     var isViewed = false {
-        didSet { if isViewed && !oldValue { history = recent; latest = recentLatest } }
+        didSet { if isViewed && !oldValue { history = recent; latest = recentLatest; stats = recentStats } }
+    }
+    init() {
+        if !CommandLine.arguments.contains("--fake-activity"), let data = UserDefaults.standard.data(forKey: Self.statsKey), let saved = try? JSONDecoder().decode(SessionStats.self, from: data) {
+            recentStats = saved; stats = saved
+        }
     }
     private let sampler = ActivitySampler(ignoringChildrenOf: getpid())
     private var timer: Timer?
+    private var watcher: Timer?
     /// `--fake-activity` draws made-up waves, for screenshots and testing how the graph looks.
     private let fake = CommandLine.arguments.contains("--fake-activity")
     private var ticks = 0.0
 
+    /// Starts the once-a-second readings in place of the minute scan. Does nothing if already running.
     func start() {
         guard timer == nil else { return }
+        watcher?.invalidate(); watcher = nil
         // Don't show the minute from the last time as if it were now.
         recent = ActivityHistory(); recentLatest = ActivitySample()
         if isViewed { history = recent; latest = recentLatest }
-        _ = sampler.sample() // a baseline, so the first real reading covers one second
+        let baseline = sampler.sample()
+        if !fake { note(baseline) } // a baseline, so the first real reading covers one second; its sessions still count
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         timer?.tolerance = 0.2
     }
 
-    func stop() { timer?.invalidate(); timer = nil; sampler.reset() }
+    /// Stops the once-a-second readings and goes back to the minute scan.
+    func stop() {
+        timer?.invalidate(); timer = nil; sampler.reset()
+        startWatching()
+    }
+
+    /// While nothing else is sampled, looks for Claude Code sessions once a minute, so today's totals don't depend on the dropdown being open.
+    /// Does nothing if already watching, so `stop()` can be called again and again.
+    private func startWatching() {
+        guard watcher == nil, !fake else { return }
+        note(sampler.scanSessions())
+        watcher = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { guard let self else { return }; self.note(self.sampler.scanSessions()) }
+        }
+        watcher?.tolerance = 15
+    }
 
     private func tick() {
         let s = fake ? synthetic() : sampler.sample()
         recent.push(s); recentLatest = s; lastAt = Date()
+        note(s)
         if isViewed { history = recent; latest = s }
         updates.send()
+    }
+
+    private func note(_ s: ActivitySample) { note(s.codeIDs) }
+
+    /// Adds the sessions seen in a reading to today's totals, and saves them only when they change.
+    private func note(_ ids: Set<String>) {
+        guard recentStats.record(ids) else { return }
+        // `--fake-activity` totals are made up, so they are shown but never saved.
+        if !fake, let data = try? JSONEncoder().encode(recentStats) { UserDefaults.standard.set(data, forKey: Self.statsKey) }
+        if isViewed { stats = recentStats }
     }
 
     private func synthetic() -> ActivitySample {
         ticks += 1
         let burst = max(0, sin(ticks / 4.0)), wave = max(0, sin(ticks / 2.3 + 1))
         return ActivitySample(code: 6 + 80 * burst * burst + 8 * wave, desktop: 3 + 45 * wave * wave,
-                              codeRunning: true, desktopRunning: true)
+                              codeRunning: true, desktopRunning: true,
+                              codeIDs: Set((0..<(2 + Int(burst * 2))).map { "fake\(Int(ticks / 12) + $0)" }), codeWorking: burst > 0.3 ? 2 : 1)
     }
 }
