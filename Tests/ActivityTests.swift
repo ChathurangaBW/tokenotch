@@ -105,22 +105,28 @@ import Foundation
         try! fm.createDirectory(at: dir.appendingPathComponent("parent"), withIntermediateDirectories: true)
         try! #"""
         import Foundation
-        setsid()
-        let direct = Process(); direct.executableURL = URL(fileURLWithPath: CommandLine.arguments[1]); try! direct.run()
-        let shell = Process(); shell.executableURL = URL(fileURLWithPath: "/bin/sh")
-        shell.arguments = ["-c", "\"$0\" & echo $! > \"$1\"", CommandLine.arguments[1], CommandLine.arguments[2]]
-        try! shell.run(); shell.waitUntilExit()
-        try! "\(direct.processIdentifier)".write(toFile: CommandLine.arguments[2] + ".direct", atomically: true, encoding: .utf8)
+        let args = CommandLine.arguments
+        let direct = Process(); direct.executableURL = URL(fileURLWithPath: args[1]); try! direct.run()
+        // Like Claude Code, runs its shell in a new terminal session. The shell leaves a search behind and carries on.
+        var attr: posix_spawnattr_t?; posix_spawnattr_init(&attr); posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID))
+        let words: [String] = ["/bin/sh", "-c", "(\"$0\" & echo $! > \"$1\"); sleep 6", args[1], args[2]]
+        var shell = pid_t(), argv: [UnsafeMutablePointer<CChar>?] = words.map { strdup($0) }; argv.append(nil)
+        guard posix_spawn(&shell, "/bin/sh", nil, &attr, &argv, environ) == 0 else { exit(1) }
+        while ((try? String(contentsOfFile: args[2], encoding: .utf8)) ?? "").isEmpty { usleep(20_000) }
+        try! "\(direct.processIdentifier)".write(toFile: args[2] + ".direct", atomically: true, encoding: .utf8)
         sleep(6)
         """#.write(to: source, atomically: true, encoding: .utf8)
         let build = Process(); build.executableURL = compile.executableURL; build.arguments = [source.path, "-o", helper.executableURL!.path]
         build.standardOutput = FileHandle.nullDevice; build.standardError = FileHandle.nullDevice
         try! build.run(); build.waitUntilExit()
         let note = dir.appendingPathComponent("orphan").path
-        helper.arguments = [busy.path, note]; try! helper.run()
+        helper.arguments = [busy.path, note]
+        guard build.terminationStatus == 0, (try? helper.run()) != nil else { return expect("could build and start the stand-in for Claude Code", false) }
         for _ in 0..<40 where !fm.fileExists(atPath: note + ".direct") { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
         func pid(_ path: String) -> String { ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "?").trimmingCharacters(in: .whitespacesAndNewlines) + ":" }
         let ids = ActivitySampler(launcher: getpid()).sample().codeIDs
+        let orphan = pid_t(pid(note).dropLast()) ?? 0
+        expect("the stand-in search is running, in a session of its own", orphan > 0 && kill(orphan, 0) == 0 && getsid(orphan) != getsid(0))
         expect("a session that starts helpers is one session", ids.contains { $0.hasPrefix("\(helper.processIdentifier):") }
                && !ids.contains { $0.hasPrefix(pid(note + ".direct")) })
         expect("a search left in the background isn't a session either", !ids.contains { $0.hasPrefix(pid(note)) } && pid(note) != "?:")
