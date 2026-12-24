@@ -32,6 +32,7 @@
 		EF49BE8AD3116A29066B368C /* ActivityGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31EAF936D58D18AED9577E16 /* ActivityGraph.swift */; };
 		EFA15509D5647A28ED73817B /* SingleInstance.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDEB8626E51194C34A321D26 /* SingleInstance.swift */; };
 		F2ABEE568F72B93AF0498014 /* Usage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AD1B094C1A78A8DAB211537 /* Usage.swift */; };
+		7A1C0D5E4B8F42639E10C4A1 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C93E5A7712D04F6B8A55E0B7 /* Theme.swift */; };
 		F3BB38239C5A2A6BD69396A7 /* Panel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1C6B4B6437D3FC520B613CE /* Panel.swift */; };
 /* End PBXBuildFile section */
 
@@ -53,6 +54,7 @@
 		B0A2BB5D011107BF5C1AA7AD /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		BBA34E629C6B363AB5248DDE /* ActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityTests.swift; sourceTree = "<group>"; };
 		BDEB8626E51194C34A321D26 /* SingleInstance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SingleInstance.swift; sourceTree = "<group>"; };
+		C93E5A7712D04F6B8A55E0B7 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		DC50220199EE9B660EF24399 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		DD4EBB526883341A0C52D2DF /* Tokenotch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Tokenotch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DE010B5BA93224D0274F038F /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
@@ -87,6 +89,7 @@
 				DE010B5BA93224D0274F038F /* main.swift */,
 				E1C6B4B6437D3FC520B613CE /* Panel.swift */,
 				BDEB8626E51194C34A321D26 /* SingleInstance.swift */,
+				C93E5A7712D04F6B8A55E0B7 /* Theme.swift */,
 				3AD1B094C1A78A8DAB211537 /* Usage.swift */,
 			);
 			path = Sources;
@@ -242,6 +245,7 @@
 				8E05B823AC701D82BDED3692 /* Live.swift in Sources */,
 				F3BB38239C5A2A6BD69396A7 /* Panel.swift in Sources */,
 				6C79E8189725B41D4A30EDAC /* SingleInstance.swift in Sources */,
+				7A1C0D5E4B8F42639E10C4A1 /* Theme.swift in Sources */,
 				F2ABEE568F72B93AF0498014 /* Usage.swift in Sources */,
 				6E8D53AB73D435CE4668BDFF /* main.swift in Sources */,
 			);
