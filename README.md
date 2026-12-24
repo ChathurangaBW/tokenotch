@@ -80,7 +80,7 @@ The top of the dropdown has a live graph of what is happening right now. Claude 
 </table>
 </div>
 
-- The percentages are processor use, not your usage limit. It measures the CPU time of the `claude` command and of the Claude app and its helpers, the same numbers Activity Monitor shows. It reads no conversations, files or network traffic, and needs no permissions.
+- The percentages are processor use, not your usage limit. It measures the CPU time of the `claude` command and of the Claude app and its helpers, the same numbers Activity Monitor shows. It reads no conversations or network traffic, and needs no permissions.
 - It only samples, once a second, while the dropdown is open. The rest of the time it only looks for Claude Code sessions, once a minute, which takes well under a millisecond.
 - If you turn on **Activity line in menu bar** in the gear menu, a single tiny line for the last 30 seconds (Claude Code and the Claude app added together) is drawn right over the session bar in the menu bar too. It is dark over a light bar and light over a dark one, so it always stands out. Tokenotch then samples all the time, which is a very small cost.
 
@@ -90,15 +90,16 @@ The top of the dropdown has a live graph of what is happening right now. Claude 
 
 ### Sessions
 
-Under the graph, a line tells you how many Claude Code sessions are open and how many of them are busy right now (using at least 3% of a core). On the right, `Today` is how many different sessions Tokenotch has seen since midnight and `peak` is the most it saw at once. Today's numbers are kept in Tokenotch's own settings and start again each day.
+Under the graph, a line tells you how many Claude Code sessions are open and how many of them are working on something right now. On the right, `Today` is how many different sessions Tokenotch has seen since midnight and `peak` is the most it saw at once. Today's numbers are kept in Tokenotch's own settings and start again each day.
 
 <div align="center">
 <img src="docs/sessions.png" width="380" alt="Dropdown with the line 2 sessions, 1 working, and Today 6, peak 3, under the CPU graph">
 </div>
 
-- A session is a running `claude` process, so it counts installs from the native installer and Homebrew. Claude Code started through npm runs as `node` and isn't counted.
+- The numbers come from Claude Code itself: it keeps a small file for each open session in `~/.claude/sessions`, which says whether that session is busy or idle. The searches and helpers Claude Code starts are not counted as sessions.
+- If a session has no such file, Tokenotch goes by the running `claude` process, and calls it working when it uses at least 3% of a core.
 - Today's numbers only include sessions that were running when Tokenotch looked, so a session that starts and ends within a minute can be missed. Treat `peak` as a lower bound.
-- It reads process names, paths and start times only, never the conversations.
+- From those files it reads only the process id, the start time and the busy or idle status, never the conversations.
 
 The dropdown itself always uses a dark look, so it reads the same in light and dark mode. The menu bar line follows the bar it sits on: dark over a light bar, light over a dark one, with a thin opposite edge so it also shows over the dim track and over the orange and red warning colours.
 

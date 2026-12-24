@@ -35,6 +35,14 @@ import Foundation
     let saved = try? JSONDecoder().decode(SessionStats.self, from: JSONEncoder().encode(st))
     expect("stats survive saving and loading", saved == st)
 
+    let file = try? JSONDecoder().decode(SessionFile.self, from: Data(#"{"pid":42,"startedAt":1000000,"status":"idle","cwd":"/x","name":"y"}"#.utf8))
+    expect("a session file says busy or idle", file?.busy == false && SessionFile(pid: 1, status: "busy").busy == true && SessionFile(pid: 1).busy == nil)
+    expect("a session file belongs to the process that wrote it", file?.matches(processStart: 999_500_000) == true)
+    expect("but not to a later process with the same id", file?.matches(processStart: 1_005_000_000) == false)
+
+    expect("its status decides whether a session is working", ActivityRules.isWorking(busy: true, percent: 0) && !ActivityRules.isWorking(busy: false, percent: 90))
+    expect("without a status, CPU use does", ActivityRules.isWorking(busy: nil, percent: 3) && !ActivityRules.isWorking(busy: nil, percent: 2.9))
+
     var h = ActivityHistory()
     for i in 1...75 { h.push(ActivitySample(code: Double(i), desktop: 0, codeRunning: true, desktopRunning: false)) }
     expect("history keeps the latest minute, newest last", h.code.count == ActivityHistory.length && h.code.last == 75 && h.code.first == 16 && h.desktop.count == 60)
@@ -53,7 +61,7 @@ import Foundation
     compile.standardOutput = FileHandle.nullDevice; compile.standardError = FileHandle.nullDevice
     try? compile.run(); compile.waitUntilExit()
 
-    let sampler = ActivitySampler(), others = ActivitySampler(ignoringChildrenOf: getpid())
+    let sampler = ActivitySampler(launcher: getpid()), others = ActivitySampler(ignoringChildrenOf: getpid())
     let first = sampler.sample()
     expect("the first reading is only a baseline", first.code == 0 && !first.codeRunning)
     RunLoop.main.run(until: Date().addingTimeInterval(1))
@@ -74,6 +82,50 @@ import Foundation
         p.terminate(); p.waitUntilExit()
         RunLoop.main.run(until: Date().addingTimeInterval(1))
         expect("and goes away once it exits", sampler.sample().code < busyNow.code - 30)
+
+        // The status file wins over CPU use, works for a process with any name, and is ignored once it is out of date.
+        let folder = dir.appendingPathComponent("sessions"); try! fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let fromFiles = ActivitySampler(sessionFolder: folder)
+        func write(_ pid: pid_t, _ status: String, startedAgo: Double) {
+            let at = (Date().timeIntervalSince1970 - startedAgo) * 1000
+            try! Data(#"{"pid":\#(pid),"startedAt":\#(at),"status":"\#(status)"}"#.utf8).write(to: folder.appendingPathComponent("\(pid).json"))
+        }
+        let npm = Process(); npm.executableURL = URL(fileURLWithPath: "/bin/sleep"); npm.arguments = ["20"]; try! npm.run()
+        let npmID = "\(npm.processIdentifier):"
+        func has(_ s: ActivitySample) -> Bool { s.codeIDs.contains { $0.hasPrefix(npmID) } }
+        let none = fromFiles.sample()
+        write(npm.processIdentifier, "idle", startedAgo: 0); let idle = fromFiles.sample()
+        expect("a session is found by its file, whatever its process is called", !has(none) && has(idle))
+        write(npm.processIdentifier, "busy", startedAgo: 3600)
+        expect("a file left by an earlier process is ignored", !has(fromFiles.sample()))
+        npm.terminate(); npm.waitUntilExit()
+
+        // Claude Code's own searches run from its program file. Stand-in: a "claude" that starts another "claude", and one left behind by its shell.
+        let helper = Process(); helper.executableURL = dir.appendingPathComponent("parent/claude")
+        try! fm.createDirectory(at: dir.appendingPathComponent("parent"), withIntermediateDirectories: true)
+        try! #"""
+        import Foundation
+        setsid()
+        let direct = Process(); direct.executableURL = URL(fileURLWithPath: CommandLine.arguments[1]); try! direct.run()
+        let shell = Process(); shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", "\"$0\" & echo $! > \"$1\"", CommandLine.arguments[1], CommandLine.arguments[2]]
+        try! shell.run(); shell.waitUntilExit()
+        try! "\(direct.processIdentifier)".write(toFile: CommandLine.arguments[2] + ".direct", atomically: true, encoding: .utf8)
+        sleep(6)
+        """#.write(to: source, atomically: true, encoding: .utf8)
+        let build = Process(); build.executableURL = compile.executableURL; build.arguments = [source.path, "-o", helper.executableURL!.path]
+        build.standardOutput = FileHandle.nullDevice; build.standardError = FileHandle.nullDevice
+        try! build.run(); build.waitUntilExit()
+        let note = dir.appendingPathComponent("orphan").path
+        helper.arguments = [busy.path, note]; try! helper.run()
+        for _ in 0..<40 where !fm.fileExists(atPath: note + ".direct") { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        func pid(_ path: String) -> String { ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "?").trimmingCharacters(in: .whitespacesAndNewlines) + ":" }
+        let ids = ActivitySampler(launcher: getpid()).sample().codeIDs
+        expect("a session that starts helpers is one session", ids.contains { $0.hasPrefix("\(helper.processIdentifier):") }
+               && !ids.contains { $0.hasPrefix(pid(note + ".direct")) })
+        expect("a search left in the background isn't a session either", !ids.contains { $0.hasPrefix(pid(note)) } && pid(note) != "?:")
+        helper.terminate(); helper.waitUntilExit()
+        for f in [note, note + ".direct"] { if let p = pid_t(pid(f).dropLast()) { kill(p, SIGTERM) } }
     } else {
         expect("could build and start a test process", false)
     }

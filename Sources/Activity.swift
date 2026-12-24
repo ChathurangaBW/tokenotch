@@ -9,9 +9,9 @@ enum ActivityKind { case code, desktop }
 struct ActivitySample: Equatable {
     var code = 0.0, desktop = 0.0
     var codeRunning = false, desktopRunning = false
-    /// Claude Code processes seen (about one per session), each named by its process id and start time.
+    /// Open Claude Code sessions, each named by its process id and start time.
     var codeIDs: Set<String> = []
-    /// How many of them used at least `ActivityRules.workingPercent` of a core during this reading. A process first seen in this reading never counts.
+    /// How many of them are working on something right now.
     var codeWorking = 0
     var codeSessions: Int { codeIDs.count }
 }
@@ -32,8 +32,10 @@ enum ActivityRules {
     /// Turns CPU use into a 0...1 height. The root keeps light activity visible next to a full core.
     static func level(_ percent: Double) -> Double { pow(min(max(percent, 0), 100) / 100, 0.5) }
 
-    /// A Claude Code session counts as working when it uses at least this share of a core. Waiting for a reply costs almost nothing.
+    /// Used only for a session without a status file: it counts as working when it uses at least this share of a core.
     static let workingPercent = 3.0
+    /// Claude Code's own status decides; CPU use is only a guess for when there is none.
+    static func isWorking(busy: Bool?, percent: Double) -> Bool { busy ?? (percent >= workingPercent) }
 
     /// "3 sessions · 2 working", for the line under the graph.
     static func sessionsLabel(sessions: Int, working: Int) -> String {
@@ -46,19 +48,46 @@ enum ActivityRules {
     }
 }
 
+/// What Claude Code notes about each open session in `~/.claude/sessions/<process id>.json`. Only these three fields are read.
+struct SessionFile: Decodable, Equatable {
+    var pid: pid_t
+    /// Milliseconds since 1970, a moment after the process started.
+    var startedAt: Double?
+    var status: String?
+    /// Whether it is working on a request, or nil if this version of Claude Code doesn't say.
+    var busy: Bool? { status.map { $0 == "busy" } }
+    /// False when the file was left behind by a session that is gone and `processStart` (microseconds) belongs to a later process.
+    func matches(processStart: UInt64) -> Bool { startedAt.map { Double(processStart) / 1000 <= $0 + 1000 } ?? true }
+
+    static func readAll(in folder: URL?) -> [pid_t: SessionFile] {
+        guard let folder, let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [:] }
+        var out: [pid_t: SessionFile] = [:]
+        for name in names where name.hasSuffix(".json") {
+            guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
+                  let file = try? JSONDecoder().decode(SessionFile.self, from: data), file.pid > 0 else { continue }
+            out[file.pid] = file
+        }
+        return out
+    }
+}
+
 /// Measures how much CPU time Claude's processes used since the last call, using the same numbers as Activity Monitor.
 final class ActivitySampler {
     /// `started` tells a process from a later one that was given the same pid.
-    private struct Tracked { var kind: ActivityKind?; var total: UInt64; var started: UInt64 }
+    private struct Tracked { var kind: ActivityKind?; var total: UInt64; var started: UInt64; var isSession = false }
     private var tracked: [pid_t: Tracked] = [:]
-    private var scanned: [pid_t: (started: UInt64, isCode: Bool)] = [:]
+    private var scanned: [pid_t: (started: UInt64, isSession: Bool)] = [:]
     private var lastAt: UInt64?
     private let ticksToNanos: Double
     private let ownParent: pid_t?
+    private let sessionFolder: URL?
+    private let launcher: pid_t?
 
     /// Claude Code started by `ownParent` isn't counted: Tokenotch's own usage checks are not the user's activity.
-    init(ignoringChildrenOf ownParent: pid_t? = nil) {
-        self.ownParent = ownParent
+    /// `sessionFolder` is where Claude Code keeps its session files. What `launcher` starts itself is never taken for a helper
+    /// of Claude Code, so the tests give the same result when Claude Code runs them.
+    init(ignoringChildrenOf ownParent: pid_t? = nil, sessionFolder: URL? = nil, launcher: pid_t? = nil) {
+        self.ownParent = ownParent; self.sessionFolder = sessionFolder; self.launcher = launcher
         var tb = mach_timebase_info_data_t(); mach_timebase_info(&tb)
         ticksToNanos = Double(tb.numer) / Double(max(tb.denom, 1))
     }
@@ -70,12 +99,52 @@ final class ActivitySampler {
         return UInt64(Double(info.pti_total_user + info.pti_total_system) * ticksToNanos)
     }
 
-    /// Start time in microseconds, and whether it is a process of this user to look at, or nil if it can't be read.
-    private func owner(_ pid: pid_t) -> (started: UInt64, mine: Bool)? {
+    /// Start time in microseconds, whether it is a process of this user to look at, and its parent, or nil if it can't be read.
+    private func owner(_ pid: pid_t) -> (started: UInt64, mine: Bool, parent: pid_t)? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return (info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec, info.pbi_uid == getuid() && ownParent.map { pid_t(info.pbi_ppid) != $0 } ?? true)
+        return (info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec, info.pbi_uid == getuid() && ownParent.map { pid_t(info.pbi_ppid) != $0 } ?? true, pid_t(info.pbi_ppid))
+    }
+
+    /// Claude Code runs its searches (`rg`, `grep`, `find`) and other helpers from its own program file, so they look just like
+    /// a session. They are told apart by who started them: a search left running in the background has lost its parent, but still
+    /// belongs to the terminal session of the command that Claude ran.
+    private func startedByClaude(_ pid: pid_t) -> Bool {
+        func leadsToClaude(_ start: pid_t) -> Bool {
+            var at = start
+            for _ in 0..<32 {
+                guard at > 1 else { return false }
+                if classify(at) == .code { return true }
+                guard let next = owner(at)?.parent, next != at else { return false }
+                at = next
+            }
+            return false
+        }
+        if let parent = owner(pid)?.parent {
+            if parent == launcher { return false }
+            if leadsToClaude(parent) { return true }
+        }
+        let leader = getsid(pid)
+        return leader > 0 && leader != pid && leadsToClaude(leader)
+    }
+
+    /// The open sessions and how many are working. `found` are the processes that look like sessions, with their CPU use.
+    /// Claude Code's own files decide when there are any. They also add sessions with another process name, such as npm installs.
+    private func sessions(_ found: [pid_t: (started: UInt64, percent: Double)]) -> (ids: Set<String>, working: Int) {
+        let files = SessionFile.readAll(in: sessionFolder)
+        var ids = Set<String>(), working = 0
+        for (pid, p) in found {
+            ids.insert("\(pid):\(p.started)")
+            let file = files[pid].flatMap { $0.matches(processStart: p.started) ? $0 : nil }
+            if ActivityRules.isWorking(busy: file?.busy, percent: p.percent) { working += 1 }
+        }
+        for (pid, file) in files where found[pid] == nil {
+            guard let who = owner(pid), who.mine, file.matches(processStart: who.started) else { continue }
+            ids.insert("\(pid):\(who.started)")
+            if ActivityRules.isWorking(busy: file.busy, percent: 0) { working += 1 }
+        }
+        return (ids, working)
     }
 
     private func classify(_ pid: pid_t) -> ActivityKind? {
@@ -86,7 +155,7 @@ final class ActivitySampler {
         return ActivityRules.kind(name: text(name), path: text(path))
     }
 
-    /// The first call only sets a baseline: it reports nothing running and no CPU, but does list the Claude Code processes in `codeIDs`.
+    /// The first call only sets a baseline: it reports nothing running and no CPU, but does list the open sessions.
     func sample() -> ActivitySample {
         let now = DispatchTime.now().uptimeNanoseconds
         let count = Int(proc_listallpids(nil, 0))
@@ -98,27 +167,27 @@ final class ActivitySampler {
 
         let elapsed = lastAt.map { Double(now - $0) } ?? 0
         var out = ActivitySample()
+        var found: [pid_t: (started: UInt64, percent: Double)] = [:]
         for pid in alive {
             guard let who = owner(pid) else { continue }
             // New to us, or the pid now belongs to a different process: look at it by name once.
             if tracked[pid]?.started != who.started {
                 let kind = who.mine ? classify(pid) : nil // other users' processes can't be measured and aren't ours to read
-                tracked[pid] = Tracked(kind: kind, total: kind == nil ? 0 : cpuTime(pid) ?? 0, started: who.started)
-                if kind == .code { out.codeIDs.insert("\(pid):\(who.started)") }
+                let isSession = kind == .code && !startedByClaude(pid)
+                tracked[pid] = Tracked(kind: kind, total: kind == nil ? 0 : cpuTime(pid) ?? 0, started: who.started, isSession: isSession)
+                if isSession { found[pid] = (who.started, 0) }
                 if kind != nil, lastAt != nil { markRunning(kind, &out) }
                 continue
             }
             guard let t = tracked[pid], let kind = t.kind, let total = cpuTime(pid) else { continue }
             let percent = elapsed > 0 && total >= t.total ? Double(total - t.total) / elapsed * 100 : 0
             tracked[pid]?.total = total
-            if kind == .code { out.codeIDs.insert("\(pid):\(t.started)") }
+            if t.isSession { found[pid] = (t.started, percent) }
             guard lastAt != nil else { continue }
             markRunning(kind, &out)
-            if kind == .code {
-                out.code += percent
-                if percent >= ActivityRules.workingPercent { out.codeWorking += 1 }
-            } else { out.desktop += percent }
+            if kind == .code { out.code += percent } else { out.desktop += percent }
         }
+        (out.codeIDs, out.codeWorking) = sessions(found)
         lastAt = now
         return out
     }
@@ -132,15 +201,15 @@ final class ActivitySampler {
         let got = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
         let alive = Set(pids.prefix(max(got, 0)).filter { $0 > 0 })
         scanned = scanned.filter { alive.contains($0.key) }
-        var out = Set<String>()
+        var found: [pid_t: (started: UInt64, percent: Double)] = [:]
         for pid in alive {
             guard let who = owner(pid) else { continue }
             if scanned[pid]?.started != who.started {
-                scanned[pid] = (who.started, who.mine && classify(pid) == .code)
+                scanned[pid] = (who.started, who.mine && classify(pid) == .code && !startedByClaude(pid))
             }
-            if scanned[pid]?.isCode == true { out.insert("\(pid):\(who.started)") }
+            if scanned[pid]?.isSession == true { found[pid] = (who.started, 0) }
         }
-        return out
+        return sessions(found).ids
     }
 
     /// Forgets everything seen so far, so a long pause can't confuse later readings with old ones.
@@ -217,7 +286,8 @@ struct SessionStats: Equatable, Codable {
             recentStats = saved; stats = saved
         }
     }
-    private let sampler = ActivitySampler(ignoringChildrenOf: getpid())
+    private let sampler = ActivitySampler(ignoringChildrenOf: getpid(),
+                                          sessionFolder: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions"))
     private var timer: Timer?
     private var watcher: Timer?
     /// `--fake-activity` draws made-up waves, for screenshots and testing how the graph looks.
