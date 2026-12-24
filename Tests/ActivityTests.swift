@@ -4,6 +4,7 @@ import Foundation
     func expect(_ n: String, _ ok: Bool) { check(n, ok ? 1 : 0, 1) }
     expect("the claude command is Claude Code", ActivityRules.kind(name: "claude", path: "/opt/homebrew/bin/claude") == .code)
     expect("the native installer's versioned file is Claude Code", ActivityRules.kind(name: "2.1.99", path: "/Users/x/.local/share/claude/versions/2.1.99") == .code)
+    expect("a Homebrew install is Claude Code", ActivityRules.kind(name: "claude", path: "/opt/homebrew/Caskroom/claude-code/2.1.352/claude") == .code)
     expect("the app and its helpers are the desktop app", ActivityRules.kind(name: "Claude Helper", path: "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper") == .desktop)
     expect("Chrome's helper doesn't make a closed app look open", ActivityRules.kind(name: "chrome-native-host", path: "/Applications/Claude.app/Contents/Helpers/chrome-native-host") == nil)
     expect("other apps are ignored", ActivityRules.kind(name: "Safari", path: "/Applications/Safari.app/Contents/MacOS/Safari") == nil
@@ -67,6 +68,8 @@ import Foundation
         let mine = "\(p.processIdentifier):"
         expect("it is counted as a session, and as working", busyNow.codeIDs.contains { $0.hasPrefix(mine) } && busyNow.codeWorking >= 1)
         expect("but not when this app started it", withoutOurs.code < busyNow.code - 30)
+        expect("a quick scan sees it too", others.scanSessions().isDisjoint(with: busyNow.codeIDs.filter { $0.hasPrefix(mine) })
+               && sampler.scanSessions().contains { $0.hasPrefix(mine) })
         expect("and not as a session either", !withoutOurs.codeIDs.contains { $0.hasPrefix(mine) })
         p.terminate(); p.waitUntilExit()
         RunLoop.main.run(until: Date().addingTimeInterval(1))
