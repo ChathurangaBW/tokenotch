@@ -1,0 +1,76 @@
+# Source of truth for Tokenotch.xcodeproj. Regenerate with `xcodegen` after adding or removing files.
+# build.sh and test.sh still work without Xcode; CI keeps using them.
+name: Tokenotch
+options:
+  bundleIdPrefix: io.github.chathurangabw
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MARKETING_VERSION: "1.4.4"   # keep in step with build.sh
+    CURRENT_PROJECT_VERSION: "12" # keep in step with build.sh
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+targets:
+  Tokenotch:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+      - path: Resources/AppIcon.icns
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleName: Tokenotch
+        CFBundleIconFile: AppIcon
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSUIElement: true
+        NSHighResolutionCapable: true
+        NSHumanReadableCopyright: © 2026 ChathurangaBW. MIT License.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.chathurangabw.tokenotch
+        PRODUCT_NAME: Tokenotch
+        ENABLE_HARDENED_RUNTIME: NO
+        ENABLE_APP_SANDBOX: NO
+  # The hand-rolled test runner (Tests/main.swift), as a command line tool. Same files as test.sh.
+  Tests:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Tests
+        excludes: ["fake-claude.sh"]
+      - Sources/Usage.swift
+      - Sources/Layout.swift
+      - Sources/CLI.swift
+      - Sources/Accounts.swift
+      - Sources/Live.swift
+      - Sources/Activity.swift
+      - Sources/SingleInstance.swift
+    settings:
+      base:
+        PRODUCT_NAME: Tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Tokenotch:
+    build:
+      targets:
+        Tokenotch: all
+    run:
+      config: Debug
+      commandLineArguments:
+        "--pin-open": false
+        "--open": false
+        "--fake-activity": false
+  Tests:
+    build:
+      targets:
+        Tests: all
+    run:
+      config: Debug
