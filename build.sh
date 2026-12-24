@@ -20,8 +20,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleIdentifier</key><string>io.github.chathurangabw.tokenotch</string>
 <key>CFBundleName</key><string>Tokenotch</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.4.3</string>
-<key>CFBundleVersion</key><string>12</string>
+<key>CFBundleShortVersionString</key><string>1.4.4</string>
+<key>CFBundleVersion</key><string>13</string>
 <key>NSHumanReadableCopyright</key><string>© 2026 ChathurangaBW. MIT License.</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>

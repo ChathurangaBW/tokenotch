@@ -158,6 +158,8 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 
 `./test.sh` runs the tests, using a stand-in for Claude Code so no real account is touched. `./build.sh --zip` packages a release.
 
+Prefer Xcode? Open `Tokenotch.xcodeproj` and run the **Tokenotch** or **Tests** scheme. Quit the installed copy first, because both use the same app ID. The project is made from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen): after adding a file, or for a new version, update it there and run `xcodegen`. `./test.sh` tells you when it doesn't match `build.sh`.
+
 | File | Responsibility |
 |---|---|
 | `main.swift` | Entry point: the app, or the status line command |
