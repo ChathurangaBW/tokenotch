@@ -24,6 +24,8 @@ final class NotchPanel: NSPanel {
     var lastWeekly: String?
     var angle: CGFloat = 0
     var spin: Timer?
+    /// The latest limit alert, until the dropdown is opened.
+    var unseen: LimitAlert?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         // Only one copy may run, and the newest version wins: updating replaces the old copy rather than being turned away by it.
@@ -69,10 +71,22 @@ final class NotchPanel: NSPanel {
         // The menu bar only changes with each reading if it shows the graph.
         state.activity.updates.sink { [weak self] in
             if Self.showsActivity { self?.draw() } }.store(in: &bag)
+        manager.onAlert = { [weak self] alert in
+            guard Alerts.isOn else { return }
+            Alerts.shared.show(alert)
+            self?.badge(alert)
+        }
+        Alerts.shared.onClick = { [weak self] in if self?.state.open == false { self?.open() } }
+        if Alerts.isOn { Alerts.shared.ask() }
         manager.start(); draw()
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() } } // its position belongs to the old layout
+        // A theme can start or end at midnight, or when the clock or time zone changes. macOS also sends these after sleep.
+        for change in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.draw() } }
+        }
 
         // macOS runs a just-downloaded app from a temporary path; wait until it is in Applications.
         if !UserDefaults.standard.bool(forKey: "didSetLogin"), !Bundle.main.bundlePath.contains("/AppTranslocation/") {
@@ -125,8 +139,19 @@ final class NotchPanel: NSPanel {
         line.setStroke(); path.lineWidth = 1.2; path.stroke()
     }
 
+    /// macOS keeps notifications silent in a Focus, so the menu bar shows an alert too: a badge until the dropdown is opened, and a few hops.
+    func badge(_ alert: LimitAlert) {
+        guard !state.open else { return }
+        unseen = alert; draw()
+        for i in 0..<5 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 6) { [weak self] in
+                MainActor.assumeIsolated { if self?.unseen?.id == alert.id { self?.spinIcon() } } }
+        }
+    }
+
     func draw() {
         guard let button = item?.button else { return }
+        if let alert = unseen, Date() >= alert.until || !Alerts.isOn { unseen = nil }
         let useSession = Self.showsSession, showActivity = Self.showsActivity
         syncActivity()
         // The session limit is shared by Claude Code and the Claude app, so the menu bar line adds them together.
@@ -134,7 +159,9 @@ final class NotchPanel: NSPanel {
         let known = store.weekly != nil
         let week = ("W", store.weekly?.percent)
         let rows: [(String, Double?)] = useSession ? [("S", store.session?.percent), week] : [week, ("M", known ? store.month.percent() : nil)]
-        let (warning, critical, icon) = (store.warning, store.critical, sparkImage)
+        let theme = Theme.current(UserDefaults.standard.string(forKey: "theme"))
+        if state.theme != theme { state.theme = theme }
+        let (warning, critical) = (store.warning, store.critical)
         var ink = NSColor.white
         button.effectiveAppearance.performAsCurrentDrawingAppearance {
             ink = NSColor.labelColor.usingColorSpace(.sRGB) ?? .white }
@@ -142,25 +169,27 @@ final class NotchPanel: NSPanel {
         // Setting the image re-fires the appearance observer, so only draw real changes.
         let turn = angle
         let activityKey = showActivity ? "\(recent.map { Int($0) })" : ""
-        let key = "\(manager.stores.count) \(store.identity) \(turn) \(rows) \(warning) \(critical) \(ink) \(activityKey)"
+        let key = "\(manager.stores.count) \(store.identity) \(turn) \(rows) \(warning) \(critical) \(ink) \(theme) \(unseen?.title ?? "") \(activityKey)"
         guard key != drawn else { return }
         drawn = key
-        // Turn the spark when this account's weekly number changes.
+        // Clawd hops when this account's weekly number changes.
         let now = "\(store.id) \(Int((store.weekly?.percent ?? 0).rounded()))"
         if let last = lastWeekly, last != now { spinIcon() }
         lastWeekly = now
 
         // Drawn once into a bitmap: a drawing closure would be run again on every repaint of the menu bar.
         let img = Self.bitmapImage(size: .init(width: 108, height: 22), appearance: button.effectiveAppearance) {
-            if let icon {
-                let r = NSRect(x: 0, y: 2, width: 18, height: 18)
-                NSGraphicsContext.saveGraphicsState()
-                let t = NSAffineTransform()
-                t.translateX(by: r.midX, yBy: r.midY); t.rotate(byDegrees: -turn); t.translateX(by: -r.midX, yBy: -r.midY)
-                t.concat()
-                icon.draw(in: r)
-                NSGraphicsContext.restoreGraphicsState()
-                ink.set(); NSRect(x: 0, y: 0, width: 20, height: 22).fill(using: .sourceAtop)
+            let clawd = Look.of(theme).menuBar, tall = clawd.size.height > 14
+            let y = tall ? 1 : 4, hop = (tall ? 1 : 2) * abs(sin(turn * .pi / 180)) // a hat leaves room for a smaller hop
+            clawd.draw(at: .init(x: 10 - clawd.size.width / 2, y: CGFloat(y) + hop), from: .zero, operation: .sourceOver, fraction: 1)
+            if let alert = unseen { // an exclamation mark at his shoulder, with a clear edge around it
+                let dot = NSRect(x: 12, y: 1, width: 9, height: 9)
+                let context = NSGraphicsContext.current
+                context?.compositingOperation = .clear; NSBezierPath(ovalIn: dot.insetBy(dx: -1, dy: -1)).fill()
+                context?.compositingOperation = .sourceOver
+                (alert.critical ? NSColor.systemRed : .systemOrange).setFill(); NSBezierPath(ovalIn: dot).fill()
+                NSColor.white.setFill()
+                NSRect(x: 15.75, y: 4.5, width: 1.5, height: 4).fill(); NSRect(x: 15.75, y: 2.5, width: 1.5, height: 1.5).fill()
             }
             for (i, row) in rows.enumerated() {
                 let y: CGFloat = i == 0 ? 12 : 1
@@ -191,6 +220,7 @@ final class NotchPanel: NSPanel {
         func spoken(_ p: Double?) -> String { p.map { "\(Int($0.rounded()))%" } ?? "unknown" }
         let label = "Claude usage: " + (useSession ? "session \(spoken(rows[0].1)), weekly \(spoken(rows[1].1))" : "weekly \(spoken(rows[0].1)), monthly estimate \(spoken(rows[1].1))")
             + (manager.stores.count > 1 ? " (\(store.account.email))" : "")
+            + (unseen.map { "\n\($0.title)" + ($0.account.map { " (\($0))" } ?? "") } ?? "")
         if button.toolTip != label { button.setAccessibilityLabel(label); button.toolTip = label }
     }
 
@@ -211,7 +241,7 @@ final class NotchPanel: NSPanel {
         return image
     }
 
-    /// One turn of the menu bar spark, when opened or when the numbers change.
+    /// Two hops of the menu bar Clawd, when opened or when the numbers change.
     func spinIcon() {
         guard spin == nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let start = Date()
@@ -254,7 +284,8 @@ final class NotchPanel: NSPanel {
         panel.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { self.state.open = true }
         manager.refresh(.opened)
-        spinIcon()
+        unseen = nil
+        spinIcon(); draw()
         // `--pin-open` (development) keeps it open when clicking elsewhere, for measuring and screenshots.
         if !CommandLine.arguments.contains("--pin-open") { monitor = monitor ?? NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {

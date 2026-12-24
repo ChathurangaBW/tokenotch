@@ -85,6 +85,7 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
     @Published var refreshing = false
     @Published var error: String?
     @Published var claudeRunning = false
+    private(set) var pace = Pace()
     @Published var warning = 75.0
     @Published var critical = 90.0
 
@@ -133,7 +134,7 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
     }
 
     private func clear() {
-        session = nil; weekly = nil; credits = nil; shares = []; fetchedAt = nil; cacheStamp = nil; live = []; liveAt = nil; checked = (nil, nil)
+        session = nil; weekly = nil; credits = nil; shares = []; fetchedAt = nil; cacheStamp = nil; live = []; liveAt = nil; checked = (nil, nil); pace = Pace()
     }
 
     /// Takes the numbers Claude Code's sessions last received.
@@ -173,6 +174,7 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
         }
         let newSession = merge(checked.session, \.session), newWeekly = merge(checked.weekly, \.weekly)
         guard let seen else { return }
+        pace.record(newSession, length: 5 * 3600, at: seen)
         session = newSession; weekly = newWeekly
         liveAt = seen; fetchedAt = max(seen, cacheStamp ?? seen); error = nil; expired = false
         guard let w = newWeekly, let r = w.resetsAt else { return }
@@ -220,6 +222,7 @@ func percentage(_ v: Any?) -> Double? { num(v).map { min(max($0, 0), 999) } }
         let rawWeekly = limit("seven_day")
         session = limit("five_hour")?.current(); weekly = rawWeekly?.current()
         checked = (session, weekly)
+        pace.record(session, length: 5 * 3600, at: Date(timeIntervalSince1970: ms / 1000))
         let extra = u["extra_usage"] as? [String: Any]
         credits = extra?["is_enabled"] as? Bool == true ? limit("extra_usage") : nil
         if let m = u["meter"] as? [String: Any] { warning = num(m["warning"]) ?? 75; critical = num(m["critical"]) ?? 90 }

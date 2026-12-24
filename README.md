@@ -30,7 +30,10 @@ Unofficial project, not affiliated with or endorsed by Anthropic. Screenshots us
   </tr>
   <tr>
     <td align="center"><img src="docs/accounts.png" width="380" alt="Account menu listing two accounts with Add Account and Remove Account"><br><b>Multiple accounts</b><br>Click your name to switch, add or remove</td>
-    <td align="center"><img src="docs/christmas.png" width="380" alt="Dropdown in the Christmas theme with falling snow, candy-cane bars and Clawd in a Santa hat"><br><b>Christmas theme</b><br>Choose it under Theme in the gear menu</td>
+    <td align="center"><img src="docs/christmas.png" width="380" alt="Dropdown in the Christmas theme with falling snow, candy-cane bars and Clawd in a Santa hat"><br><b>Christmas</b><br>Themes follow the calendar, or pick one in the gear menu</td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/themes.png" width="600" alt="The New Year, Valentine, Easter and Halloween themes, each with its own hat for Clawd and its own usage bars"><br><b>More seasons</b><br>New Year, Valentine, Easter and Halloween</td>
   </tr>
 </table>
 </div>
@@ -39,7 +42,7 @@ Unofficial project, not affiliated with or endorsed by Anthropic. Screenshots us
 
 - macOS 14 or later
 - [Claude Code](https://code.claude.com), and a Claude subscription. You can sign in from Tokenotch.
-- Optional: the Claude desktop app. The spark icon is read from it and is not included here.
+- Optional: the Claude desktop app, which the dropdown can open.
 
 ## Install
 
@@ -142,7 +145,8 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 | Gear > Menu bar shows | **Session and Weekly** (the limits Claude shows) or **Weekly and Monthly** (an estimate) |
 | Gear > Activity line in menu bar | Draws a small line of recent CPU activity over the session bar. Off by default |
 | Gear > About Tokenotch | See the version and project details |
-| Gear > Theme | **Standard** or **Christmas**, with falling snow, candy-cane bars and Clawd in a Santa hat |
+| Gear > Theme | **Automatic** follows the calendar: Christmas (1 to 26 December), New Year (30 December to 2 January), Valentine (10 to 14 February), Easter (the week up to Easter Monday), Halloween (24 to 31 October), and Standard on other days. Or keep one theme all year |
+| Gear > Limit alerts | A Mac notification when the session or weekly limit reaches 75% and 90%, for every account. Clawd in the menu bar also gets a "!" badge until you open the dropdown, so you see it in a Focus too. On by default |
 | Gear > Live sync with Claude Code | Update after every Claude Code reply |
 | Gear > Open at login | Start Tokenotch with your Mac |
 
@@ -157,7 +161,8 @@ To uninstall, turn off **Live sync** and **Open at login**, remove any added acc
 - **Weekly** and **Session** are Claude's own numbers.
 - **Monthly** is an estimate. Claude has no monthly limit, so the app adds up the weekly usage it sees and compares it with the weekly allowances in a calendar month. It only counts from when you first run it.
 - The white mark is how much of the period has passed. A bar that ends before the mark is on pace.
-- Bars turn orange, then red, as you approach a limit.
+- Bars turn orange, then red, as you approach a limit. [Limit alerts](#options) come at the same moments, once each until the limit resets.
+- **At this pace** under the session bar estimates when the limit will be reached, from your use over the last 45 minutes, or says that it lasts until the reset.
 
 ## Development
 
@@ -174,7 +179,10 @@ Prefer Xcode? Open `Tokenotch.xcodeproj` and run the **Tokenotch** or **Tests** 
 | `Usage.swift` | One account's numbers and the monthly estimate |
 | `About.swift` | Version, author and repository details, and the About window |
 | `Activity.swift`, `ActivityGraph.swift` | Live activity readings and the graph |
-| `Theme.swift` | The Christmas theme |
+| `Menus.swift`, `OpenMenus.swift` | The gear and account menus, which stay still while open |
+| `Pace.swift`, `Alerts.swift` | The time-left estimate, when to alert, and the notifications |
+| `Season.swift`, `Theme.swift` | When each theme is on, and how it looks |
+| `Clawd.swift` | Clawd in the dropdown, and how he moves in each theme |
 | `Live.swift` | Live sync samples and the Claude Code settings entry |
 | `CLI.swift` | Finds and runs Claude Code |
 | `DevTools.swift` | `--open`, `--pin-open`, `--fake-activity`, `--demo-config <file>` and `--snapshot <folder>` for development |

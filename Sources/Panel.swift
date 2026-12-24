@@ -6,14 +6,16 @@ let coral = Color(red: 0.85, green: 0.47, blue: 0.34)
 let coralText = Color(red: 0.96, green: 0.64, blue: 0.51) // lighter, for contrast on the blur
 let claudeAppURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop")
 
-/// The spark artwork is read from the installed Claude app, not bundled.
-@MainActor let sparkImage: NSImage? = claudeAppURL.flatMap {
-    NSImage(contentsOf: $0.appendingPathComponent("Contents/Resources/TrayIconTemplate@3x.png"))
-} ?? NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)
+/// Clawd's shape for the menu bar, with holes for his eyes. The dropdown draws its own, so that he can move.
+@MainActor let clawdImage: NSImage? = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png").flatMap(NSImage.init(contentsOf:)).map {
+    $0.size = NSSize(width: 18, height: 14); return $0
+}
 
 /// Whether the panel is open, and the size it grows from when it opens.
 @MainActor final class PanelState: ObservableObject {
     @Published var open = false
+    /// The theme in use today; the app delegate keeps it up to date.
+    @Published var theme = Theme.current(UserDefaults.standard.string(forKey: "theme"))
     @Published var notch = CGSize(width: 190, height: 32)
     /// Live readings for the activity graph; sampled while the dropdown is open or the menu bar shows the session line.
     let activity = ActivityMonitor()
@@ -73,13 +75,17 @@ struct Meter: View {
     let title: String, detail: String
     let percent: Double?
     let open: Bool, warning: Double, critical: Double
+    let theme: Theme
     var caption: String? = nil
     /// How much of the period has passed, 0 to 1. Usage left of the mark is on pace.
     var pace: Double? = nil
-    @AppStorage("theme") private var theme = "default"
+    /// Keeps the previous season's bar while it sweeps out.
+    @State private var last: Bar?
     var body: some View {
         let v = percent ?? 0
-        let color = v >= critical ? Color.red : v >= warning ? .orange : coral
+        let level = v >= critical ? 2 : v >= warning ? 1 : 0
+        let color = [coral, .orange, .red][level]
+        let drawn = level == 0 ? Look.of(theme).bar : nil // a warning is always plain orange or red
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.system(size: 12, weight: .semibold))
@@ -91,11 +97,24 @@ struct Meter: View {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.22))
-                    // The stripes sweep in from the left when the Christmas theme is chosen.
-                    Capsule().fill(color)
-                        .overlay(Capsule().fill(ImagePaint(image: Image(nsImage: candyStripes))).mask(alignment: .leading) {
-                            Rectangle().scaleEffect(x: theme == "christmas" && v < warning ? 1 : 0, anchor: .leading)
-                        })
+                    // A season's bar sweeps in from the left when its theme is chosen.
+                    Capsule().fill(color).opacity(drawn == nil ? 1 : 0)
+                        .overlay {
+                            Capsule().fill(ImagePaint(image: Image(nsImage: candyStripes[level]))).mask(alignment: .leading) {
+                                Rectangle().scaleEffect(x: theme == .christmas ? 1 : 0, anchor: .leading)
+                            }
+                        }
+                        .overlay(alignment: .topLeading) {
+                            if let bar = (drawn ?? last), level == 0 {
+                                Image(nsImage: bar.tile).resizable(resizingMode: .tile).interpolation(.none)
+                                    .frame(height: bar.tile.size.height)
+                                    .mask(alignment: .leading) { Rectangle().scaleEffect(x: drawn == nil ? 0 : 1, anchor: .leading) }
+                                    .offset(y: bar.top)
+                            }
+                        }
+                        .overlay(alignment: .trailing) {
+                            if let tip = drawn?.tip { Image(nsImage: tip).interpolation(.none).offset(x: tip.size.width / 2).transition(.opacity) }
+                        }
                         .frame(width: open && v > 0 ? max(5, g.size.width * min(v, 100) / 100) : 0)
                         .animation(.easeInOut(duration: 0.7), value: theme)
                     if let pace {
@@ -114,33 +133,7 @@ struct Meter: View {
             }
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The Claude spark: turns when the panel opens or syncs, and breathes while open.
-struct Spark: View {
-    let open: Bool, refreshing: Bool
-    @State private var angle = 0.0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !open || reduceMotion)) { t in
-            let wave = reduceMotion ? 0 : sin(t.date.timeIntervalSinceReferenceDate * 2.2)
-            Image(nsImage: sparkImage ?? NSImage()).renderingMode(.template).resizable().interpolation(.high)
-                .foregroundStyle(coral)
-                .scaleEffect(1 + 0.07 * wave)
-        }
-        .frame(width: 44, height: 44)
-        .rotationEffect(.degrees(angle))
-        .scaleEffect(open || reduceMotion ? 1 : 0.3)
-        .animation(.spring(response: 0.6, dampingFraction: 0.55), value: open)
-        .onChange(of: open) { _, on in if on { turn() } }
-        .onChange(of: refreshing) { _, on in if on && open { turn() } }
-        .padding(-7) // the artwork has a wide transparent margin
-        .accessibilityHidden(true)
-    }
-    private func turn() {
-        guard !reduceMotion else { return }
-        withAnimation(.easeInOut(duration: 1.1)) { angle += 360 }
+        .onChange(of: theme, initial: true) { _, new in if let bar = Look.of(new).bar { last = bar } }
     }
 }
 
@@ -170,11 +163,10 @@ struct NotchView: View {
     @ObservedObject var manager: AccountManager
     @ObservedObject var state: PanelState
     private var store: UsageStore { manager.selected }
-    @AppStorage("secondBar") private var secondBar = "session"
-    @AppStorage("menuBarActivity") private var menuBarActivity = false
-    @AppStorage("theme") private var theme = "default"
+    private var theme: Theme { state.theme }
     @State private var contentHeight: CGFloat = 420
     @State private var atLogin = SMAppService.mainApp.status == .enabled
+    @StateObject private var menus = OpenMenus()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -182,11 +174,12 @@ struct NotchView: View {
         ZStack(alignment: .top) {
             // Effects stay on the background only: applied to the text they rasterise and blur it.
             PanelBackground(open: open).opacity(open ? 1 : 0)
-            if theme == "christmas" {
+            if theme != .standard {
                 ZStack(alignment: .bottom) {
-                    Snow(open: open)
-                    SnowDrift().fill(.white.opacity(0.85)).frame(height: 9)
+                    Snow(open: open, look: .of(theme))
+                    Ground(look: .of(theme))
                 }
+                .id(theme)
                 .opacity(open ? 1 : 0).clipShape(RoundedRectangle(cornerRadius: Glass.radius, style: .continuous))
                 .transition(.opacity)
             }
@@ -219,19 +212,11 @@ struct NotchView: View {
                                               removal: .scale(scale: 0.2).combined(with: .opacity))
     }
 
-    /// Closes the dropdown, which floats above ordinary windows, and then shows About.
-    private func showAbout() {
-        (NSApp.delegate as? AppDelegate)?.close()
-        AppInfo.showAbout()
-    }
-
     private func resets(_ l: Limit?) -> String {
         guard let d = l?.resetsAt else { return l == nil ? "Waiting for data" : "Not started" }
         let s = d.timeIntervalSinceNow
         if s <= 0 { return "Resetting now" }
-        let m = Int(s / 60), h = m / 60
-        let left = h >= 24 ? "\(h / 24)d \(h % 24)h" : h > 0 ? "\(h)h \(m % 60)m" : "\(m)m"
-        return "Resets in \(left)"
+        return "Resets in \(span(s))"
     }
 
     private func elapsed(_ l: Limit?, _ length: TimeInterval) -> Double? {
@@ -244,17 +229,16 @@ struct NotchView: View {
     }
 
     private func meter(_ title: String, _ detail: String, _ p: Double?, caption: String? = nil, pace: Double? = nil) -> Meter {
-        Meter(title: title, detail: detail, percent: p, open: state.open, warning: store.warning, critical: store.critical, caption: caption, pace: pace)
+        Meter(title: title, detail: detail, percent: p, open: state.open, warning: store.warning, critical: store.critical, theme: theme, caption: caption, pace: pace)
     }
 
     private var content: some View {
         TimelineView(.periodic(from: .now, by: state.open ? 1 : 3600)) { ctx in
             VStack(alignment: .leading, spacing: 13) {
                 HStack(spacing: 10) {
-                    // Clawd drops in with a bounce while the spark shrinks away, and the other way round.
+                    // The new theme's Clawd drops in with a bounce while the other one shrinks away.
                     ZStack {
-                        if theme == "christmas" { SantaClawd(open: state.open).transition(themeSwap) }
-                        else { Spark(open: state.open, refreshing: store.refreshing).transition(themeSwap) }
+                        Clawd(open: state.open, refreshing: store.refreshing, theme: theme).id(theme).transition(themeSwap)
                     }
                     .animation(reduceMotion ? .easeInOut(duration: 0.3) : .spring(response: 0.55, dampingFraction: 0.55), value: theme)
                     VStack(alignment: .leading, spacing: 1) {
@@ -295,29 +279,7 @@ struct NotchView: View {
                     .disabled(store.refreshing).help("Sync now").accessibilityLabel("Sync now")
                     Button { NSWorkspace.shared.open(claudeAppURL ?? URL(string: "https://claude.ai")!) } label: { Image(systemName: "arrow.up.forward.app") }
                         .help("Open Claude").accessibilityLabel("Open Claude")
-                    Menu {
-                        Text(AppInfo.versionLine)
-                        Button("About Tokenotch…") { showAbout() }
-                        Button("Tokenotch on GitHub") { NSWorkspace.shared.open(AppInfo.repo) }
-                        Divider()
-                        Picker("Menu bar shows", selection: $secondBar) {
-                            Text("Session and Weekly").tag("session"); Text("Weekly and Monthly").tag("month")
-                        }
-                        Toggle("Activity line in menu bar", isOn: $menuBarActivity).disabled(secondBar == "month")
-                        Picker("Theme", selection: $theme) {
-                            Text("Standard").tag("default"); Text("Christmas").tag("christmas")
-                        }
-                        Toggle("Live sync with Claude Code", isOn: Binding(get: { manager.liveOn }, set: { manager.setLive($0) }))
-                        Toggle("Open at login", isOn: Binding(get: { atLogin }, set: { on in
-                            do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
-                            catch { manager.show("Couldn't change Open at login") }
-                            atLogin = SMAppService.mainApp.status == .enabled
-                            if on && SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-                        }))
-                        Divider()
-                        Button("Quit") { NSApp.terminate(nil) }
-                    } label: { Image(systemName: "gearshape") }
-                    .menuStyle(.button).menuIndicator(.hidden).fixedSize().help("Settings").accessibilityLabel("Settings")
+                    GearMenu(model: menus.held(.init(liveOn: manager.liveOn, atLogin: atLogin)), manager: manager, atLogin: $atLogin).equatable()
                 }
                 .buttonStyle(HoverIcon()).font(.system(size: 12))
             }
@@ -335,8 +297,8 @@ struct NotchView: View {
         meter("Monthly", "Estimate since \(store.month.since().formatted(.dateTime.month(.abbreviated).day()))",
               store.weekly == nil ? nil : store.month.percent(), pace: monthElapsed)
             .help("Claude has no monthly limit. This compares the weekly usage seen by this app with a month of weekly allowances.")
-        meter("Session", resets(store.session), store.session?.percent, pace: elapsed(store.session, 5 * 3600))
-            .help("The white mark shows how much of the 5-hour session has passed.")
+        meter("Session", resets(store.session), store.session?.percent, caption: store.pace.text(), pace: elapsed(store.session, 5 * 3600))
+            .help("The white mark shows how much of the 5-hour session has passed. The estimate goes by the last 45 minutes.")
         if let c = store.credits { meter("Credits", "Extra usage this month", c.percent) }
     }
 
@@ -353,29 +315,10 @@ struct NotchView: View {
     }
 
     private var accountMenu: some View {
-        Menu {
-            ForEach(manager.stores, id: \.id) { s in
-                Toggle(label(s), isOn: Binding(get: { s === store }, set: { _ in manager.select(s) }))
-            }
-            Divider()
-            Menu("Add Account") {
-                Button("Claude Subscription…") { manager.beginSignIn() }
-                Button("Single Sign-On (SSO)…") { manager.beginSignIn(sso: true) }
-            }.disabled(manager.signIn != nil || manager.cliMissing)
-            let added = manager.stores.filter { $0.dir != nil }
-            if !added.isEmpty {
-                Menu("Remove Account") {
-                    ForEach(added, id: \.id) { s in Button(s.signedOut ? "Signed out" : s.account.email) { manager.remove(s) } }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(store.signedOut ? "Claude" : store.account.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).opacity(0.7)
-            }.contentShape(Rectangle())
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .help("Switch or add accounts").accessibilityLabel("Account: \(store.account.name)")
+        AccountMenu(model: menus.held(.init(
+            name: store.signedOut ? "Claude" : store.account.name,
+            rows: manager.stores.map { .init(id: $0.id, label: label($0), selected: $0 === store, removable: $0.dir == nil ? nil : $0.signedOut ? "Signed out" : $0.account.email) },
+            canAdd: manager.signIn == nil && !manager.cliMissing)), manager: manager).equatable()
     }
 
     private func prompt(_ title: String, _ detail: String, @ViewBuilder buttons: () -> some View) -> some View {

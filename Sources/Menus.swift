@@ -1,0 +1,84 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+
+/// The settings behind the gear. Only redrawn when `model` changes.
+struct GearMenu: View, Equatable {
+    struct Model: Equatable { var liveOn: Bool; var atLogin: Bool }
+    let model: Model
+    let manager: AccountManager
+    @Binding var atLogin: Bool
+    @AppStorage("secondBar") private var secondBar = "session"
+    @AppStorage("menuBarActivity") private var menuBarActivity = false
+    @AppStorage("theme") private var theme = Theme.automatic
+    @AppStorage("limitAlerts") private var alerts = true
+    nonisolated static func == (a: GearMenu, b: GearMenu) -> Bool { a.model == b.model }
+
+    var body: some View {
+        Menu {
+            Text(AppInfo.versionLine)
+            Button("About Tokenotch…") { (NSApp.delegate as? AppDelegate)?.close(); AppInfo.showAbout() } // the dropdown floats above ordinary windows
+            Button("Tokenotch on GitHub") { NSWorkspace.shared.open(AppInfo.repo) }
+            Divider()
+            Picker("Menu bar shows", selection: $secondBar) {
+                Text("Session and Weekly").tag("session"); Text("Weekly and Monthly").tag("month")
+            }
+            Toggle("Activity line in menu bar", isOn: $menuBarActivity).disabled(secondBar == "month")
+            Picker("Theme", selection: $theme) {
+                Text("Automatic").tag(Theme.automatic)
+                Divider()
+                ForEach(Theme.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
+            }
+            Toggle("Limit alerts", isOn: Binding(get: { alerts }, set: { on in
+                alerts = on
+                if on { Alerts.shared.ask { manager.show("Allow notifications in System Settings"); Alerts.openSettings() } }
+            }))
+            Toggle("Live sync with Claude Code", isOn: Binding(get: { model.liveOn }, set: { manager.setLive($0) }))
+            Toggle("Open at login", isOn: Binding(get: { model.atLogin }, set: { on in
+                do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+                catch { manager.show("Couldn't change Open at login") }
+                atLogin = SMAppService.mainApp.status == .enabled
+                if on && SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            }))
+            Divider()
+            Button("Quit") { NSApp.terminate(nil) }
+        } label: { Image(systemName: "gearshape") }
+        .menuStyle(.button).menuIndicator(.hidden).fixedSize().help("Settings").accessibilityLabel("Settings")
+    }
+}
+
+/// The account name, which opens the list of accounts. Only redrawn when `model` changes.
+struct AccountMenu: View, Equatable {
+    struct Row: Equatable, Identifiable { var id: String; var label: String; var selected: Bool; var removable: String? }
+    struct Model: Equatable { var name: String; var rows: [Row]; var canAdd: Bool }
+    let model: Model
+    let manager: AccountManager
+    nonisolated static func == (a: AccountMenu, b: AccountMenu) -> Bool { a.model == b.model }
+    private func store(_ id: String) -> UsageStore? { manager.stores.first { $0.id == id } }
+
+    var body: some View {
+        Menu {
+            ForEach(model.rows) { r in
+                Toggle(r.label, isOn: Binding(get: { r.selected }, set: { _ in if let s = store(r.id) { manager.select(s) } }))
+            }
+            Divider()
+            Menu("Add Account") {
+                Button("Claude Subscription…") { manager.beginSignIn() }
+                Button("Single Sign-On (SSO)…") { manager.beginSignIn(sso: true) }
+            }.disabled(!model.canAdd)
+            let added = model.rows.filter { $0.removable != nil }
+            if !added.isEmpty {
+                Menu("Remove Account") {
+                    ForEach(added) { r in Button(r.removable ?? "") { if let s = store(r.id) { manager.remove(s) } } }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(model.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).opacity(0.7)
+            }.contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .help("Switch or add accounts").accessibilityLabel("Account: \(model.name)")
+    }
+}
