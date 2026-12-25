@@ -98,6 +98,9 @@ import Foundation
         expect("a session is found by its file, whatever its process is called", !has(none) && has(idle))
         write(npm.processIdentifier, "busy", startedAgo: 3600)
         expect("a file left by an earlier process is ignored", !has(fromFiles.sample()))
+        write(npm.processIdentifier, "busy", startedAgo: 0); let quiet = fromFiles.sampleSessions()
+        expect("without measuring CPU, sessions and who is working are still known", has(quiet) && quiet.codeWorking == 1
+               && quiet.code == 0 && !quiet.codeRunning)
         npm.terminate(); npm.waitUntilExit()
 
         // Claude Code's own searches run from its program file. Stand-in: a "claude" that starts another "claude", and one left behind by its shell.

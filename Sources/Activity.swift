@@ -192,11 +192,15 @@ final class ActivitySampler {
         return out
     }
 
-    /// Claude Code sessions that exist right now, without measuring CPU. Only processes new since the last scan are looked
+    /// Claude Code sessions that exist right now.
+    func scanSessions() -> Set<String> { sampleSessions().codeIDs }
+
+    /// The open sessions and how many are working, without measuring CPU. Only processes new since the last scan are looked
     /// at by name, so after the first call it costs about half a millisecond. Keeps its own memory, apart from `sample()`.
-    func scanSessions() -> Set<String> {
+    /// A session without a status file never counts as working here.
+    func sampleSessions() -> ActivitySample {
         let count = Int(proc_listallpids(nil, 0))
-        guard count > 0 else { return [] }
+        guard count > 0 else { return ActivitySample() }
         var pids = [pid_t](repeating: 0, count: count + 32)
         let got = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
         let alive = Set(pids.prefix(max(got, 0)).filter { $0 > 0 })
@@ -209,7 +213,9 @@ final class ActivitySampler {
             }
             if scanned[pid]?.isSession == true { found[pid] = (who.started, 0) }
         }
-        return sessions(found).ids
+        var out = ActivitySample()
+        (out.codeIDs, out.codeWorking) = sessions(found)
+        return out
     }
 
     /// Forgets everything seen so far, so a long pause can't confuse later readings with old ones.
@@ -293,14 +299,18 @@ struct SessionStats: Equatable, Codable {
     /// `--fake-activity` draws made-up waves, for screenshots and testing how the graph looks.
     private let fake = CommandLine.arguments.contains("--fake-activity")
     private var ticks = 0.0
+    /// Whether the once-a-second readings measure CPU use, or only look at the sessions.
+    private var cpu = true
 
-    /// Starts the once-a-second readings in place of the minute scan. Does nothing if already running.
-    func start() {
-        guard timer == nil else { return }
+    /// Starts the once-a-second readings in place of the minute scan. Does nothing if already running the same way.
+    func start(cpu: Bool) {
+        guard timer == nil || cpu != self.cpu else { return }
+        self.cpu = cpu
+        timer?.invalidate(); sampler.reset()
         watcher?.invalidate(); watcher = nil
         // Don't show the minute from the last time as if it were now.
         // The first sample is a baseline, so the first real reading covers one second. It has no CPU use yet, but does have the open sessions.
-        recent = ActivityHistory(); recentLatest = fake ? synthetic() : sampler.sample()
+        recent = ActivityHistory(); recentLatest = read()
         note(recentLatest)
         if isViewed { history = recent; latest = recentLatest }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -326,8 +336,10 @@ struct SessionStats: Equatable, Codable {
         watcher?.tolerance = 15
     }
 
+    private func read() -> ActivitySample { fake ? synthetic() : cpu ? sampler.sample() : sampler.sampleSessions() }
+
     private func tick() {
-        let s = fake ? synthetic() : sampler.sample()
+        let s = read()
         recent.push(s); recentLatest = s; lastAt = Date()
         note(s)
         if isViewed { history = recent; latest = s }

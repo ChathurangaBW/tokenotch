@@ -166,6 +166,7 @@ struct NotchView: View {
     private var theme: Theme { state.theme }
     @State private var contentHeight: CGFloat = 420
     @State private var atLogin = SMAppService.mainApp.status == .enabled
+    @AppStorage("cpuGraph") private var cpuGraph = true
     @StateObject private var menus = OpenMenus()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -252,7 +253,7 @@ struct NotchView: View {
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
-                ActivityGraph(monitor: state.activity, open: state.open)
+                ActivityGraph(monitor: state.activity, open: state.open, cpu: cpuGraph)
 
                 if manager.signIn != nil { signInView }
                 else if manager.cliMissing { prompt("Claude Code isn't installed", "Tokenotch uses it to sign in and read your usage.") {
@@ -283,6 +284,8 @@ struct NotchView: View {
                 }
                 .buttonStyle(HoverIcon()).font(.system(size: 12))
             }
+            // The rest slides up as the graph fades out, in step with the panel's height.
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.35), value: cpuGraph)
             .padding(.horizontal, 16).padding(.bottom, 13)
             .padding(.top, 14)
         }
