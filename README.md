@@ -24,7 +24,7 @@ Two small bars in the menu bar show your current session and weekly Claude usage
 - **Get told in time.** A Mac notification at 75% and 90%.
 - **See what Claude is doing.** A live graph for Claude Code and the Claude app, and how many sessions are working.
 - **Use several accounts.** Switch between them from the dropdown.
-- **Enjoy the seasons.** Clawd dresses up and moves differently through the year.
+- **Enjoy the seasons.** Clawd becomes a different animated character through the year.
 - **Keep it light.** About 15 MB of memory in the menu bar, a native app, and no analytics.
 
 Made by [ChathurangaBW](https://github.com/ChathurangaBW). Not affiliated with or endorsed by Anthropic. Screenshots use made-up accounts and activity.
@@ -100,15 +100,15 @@ You get a Mac notification when the session or weekly limit reaches 75% and agai
 
 ## Themes
 
-Tokenotch follows the calendar by itself. Every season has its own hat for Clawd, also in the menu bar, its own bars and scenery, and its own way for Clawd to move.
+Tokenotch follows the calendar by itself. Every season has its own character, bars and scenery. Clawd throws a New Year party under fireworks, shoots hearts as Cupid, hops with a chick in his Easter basket, rides a broom on Halloween and carries presents at Christmas. He wears the same costume in the menu bar.
 
 <div align="center">
 <table>
   <tr>
-    <td align="center" colspan="2"><img src="docs/themes.png" width="640" alt="The New Year, Valentine, Easter and Halloween themes, each with its own hat, usage bars and scenery"></td>
+    <td align="center" colspan="2"><img src="docs/themes.png" width="640" alt="The New Year, Valentine, Easter and Halloween themes, each with its own animated character, usage bars and scenery"></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/christmas.png" width="320" alt="The Christmas theme with falling snow, candy-cane bars and Clawd in a Santa hat"></td>
+    <td align="center"><img src="docs/christmas.png" width="320" alt="The Christmas theme with falling snow, candy-cane bars and Clawd as Santa with a sack of presents"></td>
     <td>
 
 | Theme | When |

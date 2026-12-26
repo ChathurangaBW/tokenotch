@@ -92,7 +92,9 @@ struct Meter: View {
                 Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
                 Spacer(minLength: 8)
                 Text(percent.map { "\(Int($0.rounded()))%" } ?? "–")
-                    .font(.system(size: 12, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
+                    .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                    // Changes at once. Rolling digits while the panel moves would leave every size they pass through in memory for good.
+                    .contentTransition(.identity)
             }
             GeometryReader { g in
                 ZStack(alignment: .leading) {
