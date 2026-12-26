@@ -43,6 +43,7 @@
 		185F315515BC0532AB2EC05F /* Season.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8B61C6812936D653F1A165E /* Season.swift */; };
 		F2ABEE568F72B93AF0498014 /* Usage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AD1B094C1A78A8DAB211537 /* Usage.swift */; };
 		7A1C0D5E4B8F42639E10C4A1 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C93E5A7712D04F6B8A55E0B7 /* Theme.swift */; };
+		8C23A31EE15424C890C7E3C1 /* Characters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AD66C897E1B6DB0166EC9C1 /* Characters.swift */; };
 		8C23A31EE15424C890C7E3B6 /* Clawd.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AD66C897E1B6DB0166EC9F3 /* Clawd.swift */; };
 		7961BB027E52F359C9844105 /* Menus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A526B10187D9D15030975C7 /* Menus.swift */; };
 		DB9D808530C4E2A9CC86FB03 /* Alerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7594B6C531CCECBAFB6F58 /* Alerts.swift */; };
@@ -74,6 +75,7 @@
 		579E6DF2B995E8ED48480840 /* Pace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pace.swift; sourceTree = "<group>"; };
 		B8B61C6812936D653F1A165E /* Season.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Season.swift; sourceTree = "<group>"; };
 		C93E5A7712D04F6B8A55E0B7 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		1AD66C897E1B6DB0166EC9C1 /* Characters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Characters.swift; sourceTree = "<group>"; };
 		1AD66C897E1B6DB0166EC9F3 /* Clawd.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Clawd.swift; sourceTree = "<group>"; };
 		8A526B10187D9D15030975C7 /* Menus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Menus.swift; sourceTree = "<group>"; };
 		EB7594B6C531CCECBAFB6F58 /* Alerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Alerts.swift; sourceTree = "<group>"; };
@@ -119,6 +121,7 @@
 				579E6DF2B995E8ED48480840 /* Pace.swift */,
 				B8B61C6812936D653F1A165E /* Season.swift */,
 				C93E5A7712D04F6B8A55E0B7 /* Theme.swift */,
+				1AD66C897E1B6DB0166EC9C1 /* Characters.swift */,
 				1AD66C897E1B6DB0166EC9F3 /* Clawd.swift */,
 				8A526B10187D9D15030975C7 /* Menus.swift */,
 				EB7594B6C531CCECBAFB6F58 /* Alerts.swift */,
@@ -289,6 +292,7 @@
 				270B1172AF1C2C893897CD34 /* Pace.swift in Sources */,
 				05D4CE35C0A7844FA1F87F73 /* Season.swift in Sources */,
 				7A1C0D5E4B8F42639E10C4A1 /* Theme.swift in Sources */,
+				8C23A31EE15424C890C7E3C1 /* Characters.swift in Sources */,
 				8C23A31EE15424C890C7E3B6 /* Clawd.swift in Sources */,
 				7961BB027E52F359C9844105 /* Menus.swift in Sources */,
 				DB9D808530C4E2A9CC86FB03 /* Alerts.swift in Sources */,
@@ -336,7 +340,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -356,7 +360,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.5.0;
+				MARKETING_VERSION = 1.5.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -437,7 +441,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -451,7 +455,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.5.0;
+				MARKETING_VERSION = 1.5.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

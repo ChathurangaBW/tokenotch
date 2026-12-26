@@ -24,7 +24,7 @@ let claudeAppURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "c
 /// The system's own see-through material: Liquid Glass on macOS 26, where the older blur is drawn as flat grey, and that blur before it.
 struct Glass: NSViewRepresentable {
     static let radius: CGFloat = 18
-    /// Liquid Glass darkens what is behind it by itself, so nothing is added to it.
+    /// Liquid Glass darkens what is behind it by itself, but not enough over a white page.
     static var isLiquid: Bool {
         #if canImport(AppKit, _version: 2600)
         if #available(macOS 26, *) { return true }
@@ -50,7 +50,7 @@ struct Glass: NSViewRepresentable {
     func updateNSView(_ v: NSView, context: Context) {}
 }
 
-/// The panel's backdrop: plain Liquid Glass, the older blur with a dimming layer, or solid black when Reduce Transparency is on.
+/// The panel's backdrop: Liquid Glass with its bright parts held back, the older blur with a dimming layer, or solid black when Reduce Transparency is on.
 struct PanelBackground: View {
     let open: Bool
     private let shape = RoundedRectangle(cornerRadius: Glass.radius, style: .continuous)
@@ -62,8 +62,9 @@ struct PanelBackground: View {
                 .overlay(shape.fill(.black).blendMode(.destinationOut)).compositingGroup()
             if opaque { shape.fill(.black) } else {
                 Glass().clipShape(shape)
-                // The older blur needs dimming to keep white text readable over bright windows.
-                if !Glass.isLiquid { shape.fill(.black.opacity(0.5)) }
+                // Keeps the text readable over bright windows. Liquid Glass only has its bright parts held back, so it stays clear over
+                // everything else; the older blur is dimmed as a whole.
+                if Glass.isLiquid { shape.fill(Color(white: 0.2)).opacity(0.85).blendMode(.darken) } else { shape.fill(.black.opacity(0.5)) }
             }
             if opaque || !Glass.isLiquid { shape.strokeBorder(.white.opacity(open ? 0.14 : 0), lineWidth: 1) } // Liquid Glass has its own edge
         }
@@ -92,7 +93,9 @@ struct Meter: View {
                 Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
                 Spacer(minLength: 8)
                 Text(percent.map { "\(Int($0.rounded()))%" } ?? "–")
-                    .font(.system(size: 12, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
+                    .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                    // Changes at once. Rolling digits while the panel moves would leave every size they pass through in memory for good.
+                    .contentTransition(.identity)
             }
             GeometryReader { g in
                 ZStack(alignment: .leading) {

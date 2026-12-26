@@ -42,6 +42,11 @@ import Foundation
     expect("month isn't counted twice by old sessions or rounding", abs(t.month.points - 16) < 0.001)
     expect("no limits yet prints nothing", StatusLine.run(input: Data(#"{"session_id":"x"}"#.utf8), folder: feed, config: config) == "")
     expect("bad input is harmless", StatusLine.run(input: Data("nope".utf8), folder: feed, config: config) == "")
+    let good = Data(#"{"session_id":"cut","rate_limits":{"five_hour":{"used_percentage":9,"resets_at":1},"seven_day":{"used_percentage":9,"resets_at":1}}}"#.utf8)
+    var random = SystemRandomNumberGenerator(), spoken = 0
+    for n in 0..<good.count { if StatusLine.run(input: good.prefix(n), folder: feed, config: config) != "" { spoken += 1 } }
+    for n in 0..<200 { if StatusLine.run(input: Data((0..<n).map { _ in UInt8.random(in: 0...255, using: &random) }), folder: feed, config: config) != "" { spoken += 1 } }
+    expect("cut off or random input is harmless too", spoken == 0)
     expect("odd session names can't escape the folder", reply("../evil", 1, 1, at: now) == "" && !fm.fileExists(atPath: tmp.appendingPathComponent("evil.json").path))
 
     // Confirmation without change, and accounts that appear later

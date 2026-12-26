@@ -258,6 +258,7 @@ final class NotchPanel: NSPanel {
         }
     }
 
+    private var pending: DispatchWorkItem?
     @objc func toggle() { state.open ? close() : open() }
 
     /// Builds the dropdown the first time it is needed: until then the app uses about a third less memory.
@@ -284,7 +285,7 @@ final class NotchPanel: NSPanel {
         panel.setFrame(PanelLayout.frame(screen: screen.frame, menuBar: menuBar(screen), anchorX: anchor), display: true)
         buildPanel()
         panel.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.async { self.state.open = true }
+        next { self.state.open = true }
         manager.refresh(.opened)
         unseen = nil
         spinIcon(); draw()
@@ -302,6 +303,14 @@ final class NotchPanel: NSPanel {
     func close() {
         state.open = false
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if !self.state.open { self.panel.orderOut(nil) } }
+        next(after: 0.45) { self.panel.orderOut(nil) }
+    }
+
+    /// The last step of opening or closing. It replaces one still waiting, so hiding the old dropdown can't hide a new one.
+    private func next(after delay: TimeInterval = 0, _ step: @escaping @MainActor () -> Void) {
+        pending?.cancel()
+        let item = DispatchWorkItem { MainActor.assumeIsolated(step) }
+        pending = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 }

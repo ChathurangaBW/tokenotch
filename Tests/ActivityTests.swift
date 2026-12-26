@@ -6,6 +6,12 @@ import Foundation
     expect("the native installer's versioned file is Claude Code", ActivityRules.kind(name: "2.1.99", path: "/Users/x/.local/share/claude/versions/2.1.99") == .code)
     expect("a Homebrew install is Claude Code", ActivityRules.kind(name: "claude", path: "/opt/homebrew/Caskroom/claude-code/2.1.352/claude") == .code)
     expect("an npm install is Claude Code", ActivityRules.kind(name: "claude.exe", path: "/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe") == .code)
+    for path in ["/Users/x/.nvm/versions/node/v24.1.0/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe", "/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+                 "/Users/x/project/node_modules/@anthropic-ai/claude-code/bin/claude.exe", "/Users/x/.volta/tools/image/packages/@anthropic-ai/claude-code/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"] {
+        expect("also from \(path.prefix(22))…", ActivityRules.kind(name: "claude.exe", path: path) == .code)
+    }
+    expect("programs with a similar name are ignored", ["claude.exe.old", "claude-monitor", "claudette", "myclaude.exe", "Claude", ""].allSatisfy { ActivityRules.kind(name: $0, path: "/usr/local/bin/" + $0) == nil })
+    expect("the app stays the app, whatever its helper is called", ActivityRules.kind(name: "claude.exe", path: "/Applications/Claude.app/Contents/Resources/claude.exe") == .desktop)
     expect("the app and its helpers are the desktop app", ActivityRules.kind(name: "Claude Helper", path: "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper") == .desktop)
     expect("Chrome's helper doesn't make a closed app look open", ActivityRules.kind(name: "chrome-native-host", path: "/Applications/Claude.app/Contents/Helpers/chrome-native-host") == nil)
     expect("other apps are ignored", ActivityRules.kind(name: "Safari", path: "/Applications/Safari.app/Contents/MacOS/Safari") == nil
@@ -41,6 +47,7 @@ import Foundation
     expect("a session file belongs to the process that wrote it", file?.matches(processStart: 999_500_000) == true)
     expect("but not to a later process with the same id", file?.matches(processStart: 1_005_000_000) == false)
 
+    expect("an unknown status isn't working", SessionFile(pid: 1, status: "waiting").busy == false && SessionFile(pid: 1, status: "").busy == false)
     expect("its status decides whether a session is working", ActivityRules.isWorking(busy: true, percent: 0) && !ActivityRules.isWorking(busy: false, percent: 90))
     expect("without a status, CPU use does", ActivityRules.isWorking(busy: nil, percent: 3) && !ActivityRules.isWorking(busy: nil, percent: 2.9))
 
@@ -84,6 +91,26 @@ import Foundation
         RunLoop.main.run(until: Date().addingTimeInterval(1))
         expect("and goes away once it exits", sampler.sample().code < busyNow.code - 30)
 
+        // The npm package's program, started through a link called "claude", as npm does.
+        let package = dir.appendingPathComponent("node_modules/@anthropic-ai/claude-code/bin"), link = dir.appendingPathComponent("bin/claude")
+        try! fm.createDirectory(at: package, withIntermediateDirectories: true); try! fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try! fm.copyItem(at: busy, to: package.appendingPathComponent("claude.exe"))
+        try! fm.createSymbolicLink(at: link, withDestinationURL: package.appendingPathComponent("claude.exe"))
+        let fromNpm = Process(); fromNpm.executableURL = link; fromNpm.standardOutput = FileHandle.nullDevice; fromNpm.standardError = FileHandle.nullDevice
+        let both = ActivitySampler(launcher: getpid()); try? fromNpm.run()
+        let npmPid = "\(fromNpm.processIdentifier):"; func sees(_ ids: Set<String>) -> Bool { ids.contains { $0.hasPrefix(npmPid) } }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3)); _ = both.sample()
+        var exe = ActivitySample() // a busy machine can take a few readings to give it much CPU time
+        for _ in 0..<8 where exe.code < 20 || !sees(exe.codeIDs) { RunLoop.main.run(until: Date().addingTimeInterval(0.5)); exe = both.sample() }
+        expect("a busy npm install shows as Claude Code activity", exe.codeRunning && exe.code >= 20 && sees(exe.codeIDs))
+        let light = both.sampleSessions()
+        expect("with the graph off it is counted, but not measured or called working", sees(light.codeIDs) && light.code == 0 && light.desktop == 0 && !light.codeRunning && !light.desktopRunning)
+        expect("both ways of looking find the same sessions", light.codeIDs == both.scanSessions() && light.codeIDs == exe.codeIDs)
+        both.reset(); let again = both.sample()
+        expect("switched on again, the first reading is a new baseline", again.code == 0 && !again.codeRunning && sees(again.codeIDs))
+        fromNpm.terminate(); fromNpm.waitUntilExit()
+        expect("a closed session is gone at the next look", !sees(both.sampleSessions().codeIDs) && !sees(both.sample().codeIDs))
+
         // The status file wins over CPU use, works for a process with any name, and is ignored once it is out of date.
         let folder = dir.appendingPathComponent("sessions"); try! fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let fromFiles = ActivitySampler(sessionFolder: folder)
@@ -102,6 +129,13 @@ import Foundation
         write(npm.processIdentifier, "busy", startedAgo: 0); let quiet = fromFiles.sampleSessions()
         expect("without measuring CPU, sessions and who is working are still known", has(quiet) && quiet.codeWorking == 1
                && quiet.code == 0 && !quiet.codeRunning)
+        // Whatever else turns up in that folder, the good file still counts.
+        for (i, text) in ["", "{", "null", "[]", "42", #"{"pid":"x"}"#, #"{"pid":-1,"status":"busy"}"#, #"{"pid":0}"#, #"{"pid":99999999999}"#, #"{"status":"busy"}"#, "\u{0}\u{1}"].enumerated() {
+            try! Data(text.utf8).write(to: folder.appendingPathComponent("bad\(i).json")) }
+        try! fm.createDirectory(at: folder.appendingPathComponent("folder.json"), withIntermediateDirectories: true)
+        let messy = fromFiles.sampleSessions()
+        expect("broken session files are skipped", messy.codeIDs == quiet.codeIDs && messy.codeWorking == 1)
+        try! fm.removeItem(at: folder); expect("without the folder, nothing breaks", !has(fromFiles.sampleSessions()) && !has(fromFiles.sample()))
         npm.terminate(); npm.waitUntilExit()
 
         // Claude Code's own searches run from its program file. Stand-in: a "claude" that starts another "claude", and one left behind by its shell.

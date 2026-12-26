@@ -19,7 +19,6 @@ struct GearMenu: View, Equatable {
         Menu {
             Text(AppInfo.versionLine)
             Button("About Tokenotch…") { (NSApp.delegate as? AppDelegate)?.close(); AppInfo.showAbout() } // the dropdown floats above ordinary windows
-            Button("Tokenotch on GitHub") { NSWorkspace.shared.open(AppInfo.repo) }
             Divider()
             Picker("Menu bar shows", selection: $secondBar) {
                 Text("Session and Weekly").tag("session"); Text("Weekly and Monthly").tag("month")
