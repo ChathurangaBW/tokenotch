@@ -9,6 +9,7 @@ struct GearMenu: View, Equatable {
     let manager: AccountManager
     @Binding var atLogin: Bool
     @AppStorage("secondBar") private var secondBar = "session"
+    @AppStorage("cpuGraph") private var cpuGraph = true
     @AppStorage("menuBarActivity") private var menuBarActivity = false
     @AppStorage("theme") private var theme = Theme.automatic
     @AppStorage("limitAlerts") private var alerts = true
@@ -23,7 +24,8 @@ struct GearMenu: View, Equatable {
             Picker("Menu bar shows", selection: $secondBar) {
                 Text("Session and Weekly").tag("session"); Text("Weekly and Monthly").tag("month")
             }
-            Toggle("Activity line in menu bar", isOn: $menuBarActivity).disabled(secondBar == "month")
+            Toggle("CPU graph", isOn: $cpuGraph)
+            Toggle("Activity line in menu bar", isOn: $menuBarActivity).disabled(secondBar == "month" || !cpuGraph)
             Picker("Theme", selection: $theme) {
                 Text("Automatic").tag(Theme.automatic)
                 Divider()

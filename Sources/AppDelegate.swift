@@ -108,12 +108,14 @@ final class NotchPanel: NSPanel {
 
     /// The menu bar shows the session and weekly limits, as Claude does, or the weekly limit and the monthly estimate.
     static var showsSession: Bool { UserDefaults.standard.string(forKey: "secondBar") != "month" }
+    /// CPU use is measured and drawn unless turned off. Without it there is no graph, in the dropdown or in the menu bar.
+    static var showsCPU: Bool { UserDefaults.standard.object(forKey: "cpuGraph") == nil || UserDefaults.standard.bool(forKey: "cpuGraph") }
     /// The activity line over the session bar is off unless chosen: it needs a CPU reading every second.
-    static var showsActivity: Bool { showsSession && UserDefaults.standard.bool(forKey: "menuBarActivity") }
+    static var showsActivity: Bool { showsCPU && showsSession && UserDefaults.standard.bool(forKey: "menuBarActivity") }
 
     /// Starts or stops the activity readings: needed while the dropdown is open, or for the menu bar graph.
     func syncActivity() {
-        if state.open || Self.showsActivity { state.activity.start() } else { state.activity.stop() }
+        if state.open || Self.showsActivity { state.activity.start(cpu: Self.showsCPU) } else { state.activity.stop() }
     }
 
     /// How bright a colour looks, 0 (black) to 1 (white).

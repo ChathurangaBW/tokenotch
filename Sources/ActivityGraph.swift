@@ -9,44 +9,51 @@ let desktopColor = Color(red: 0.66, green: 0.58, blue: 1.0)
 struct ActivityGraph: View {
     @ObservedObject var monitor: ActivityMonitor
     let open: Bool
+    /// Without it, only the line with the sessions is left.
+    let cpu: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Text("CPU").font(.system(size: 12, weight: .semibold))
-                Spacer(minLength: 4)
-                legend("Claude Code", codeColor, monitor.latest.code, monitor.latest.codeRunning)
-                legend("Claude", desktopColor, monitor.latest.desktop, monitor.latest.desktopRunning)
-            }
-            GeometryReader { geo in
-                let step = geo.size.width / Double(ActivityHistory.length - 1)
-                // The graph is drawn once per reading, one step wider than the view. Ten times a second only its
-                // position changes, so it glides to the left between readings without being redrawn.
-                TimelineView(.animation(minimumInterval: 0.1, paused: !open || reduceMotion)) { ctx in
-                    ActivityCanvas(code: monitor.history.code, desktop: monitor.history.desktop, step: step)
-                        .equatable()
-                        .frame(width: geo.size.width + step, height: geo.size.height)
-                        .offset(x: reduceMotion ? 0 : -min(1, max(0, ctx.date.timeIntervalSince(monitor.lastAt))) * step)
-                }
-            }
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .help("How hard Claude Code and the Claude app are working on this Mac. This is not your usage limit.")
-            .accessibilityElement()
-            .accessibilityLabel("CPU activity")
-            .accessibilityValue("Claude Code \(ActivityRules.label(percent: monitor.latest.code, running: monitor.latest.codeRunning)), Claude \(ActivityRules.label(percent: monitor.latest.desktop, running: monitor.latest.desktopRunning))")
+            if cpu { graph.transition(.opacity) }
             sessionsRow
         }
+    }
+
+    @ViewBuilder private var graph: some View {
+        HStack(spacing: 10) {
+            Text("CPU").font(.system(size: 12, weight: .semibold))
+            Spacer(minLength: 4)
+            legend("Claude Code", codeColor, monitor.latest.code, monitor.latest.codeRunning)
+            legend("Claude", desktopColor, monitor.latest.desktop, monitor.latest.desktopRunning)
+        }
+        GeometryReader { geo in
+            let step = geo.size.width / Double(ActivityHistory.length - 1)
+            // The graph is drawn once per reading, one step wider than the view. Ten times a second only its
+            // position changes, so it glides to the left between readings without being redrawn.
+            TimelineView(.animation(minimumInterval: 0.1, paused: !open || reduceMotion)) { ctx in
+                ActivityCanvas(code: monitor.history.code, desktop: monitor.history.desktop, step: step)
+                    .equatable()
+                    .frame(width: geo.size.width + step, height: geo.size.height)
+                    .offset(x: reduceMotion ? 0 : -min(1, max(0, ctx.date.timeIntervalSince(monitor.lastAt))) * step)
+            }
+        }
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .help("How hard Claude Code and the Claude app are working on this Mac. This is not your usage limit.")
+        .accessibilityElement()
+        .accessibilityLabel("CPU activity")
+        .accessibilityValue("Claude Code \(ActivityRules.label(percent: monitor.latest.code, running: monitor.latest.codeRunning)), Claude \(ActivityRules.label(percent: monitor.latest.desktop, running: monitor.latest.desktopRunning))")
     }
 
     /// How many Claude Code sessions are open and working now, and today's totals.
     private var sessionsRow: some View {
         let now = ActivityRules.sessionsLabel(sessions: monitor.latest.codeSessions, working: monitor.latest.codeWorking)
         let today = "Today \(monitor.stats.sessions) · peak \(monitor.stats.peak)"
-        return HStack {
+        return HStack(spacing: 4) {
+            if !cpu { dot(codeColor, on: monitor.latest.codeSessions > 0).transition(.opacity) } // the graph's legend is gone, so it says whose sessions these are
             Text(now)
             Spacer(minLength: 4)
             Text(today)
@@ -58,9 +65,13 @@ struct ActivityGraph: View {
         .accessibilityValue("\(now). Today \(monitor.stats.sessions) seen, peak \(monitor.stats.peak) at once")
     }
 
+    private func dot(_ color: Color, on: Bool) -> some View {
+        Circle().fill(on ? color : color.opacity(0.35)).frame(width: 6, height: 6)
+    }
+
     private func legend(_ name: String, _ color: Color, _ percent: Double, _ running: Bool) -> some View {
         HStack(spacing: 4) {
-            Circle().fill(running ? color : color.opacity(0.35)).frame(width: 6, height: 6)
+            dot(color, on: running)
             Text("\(name) \(ActivityRules.label(percent: percent, running: running))").monospacedDigit()
         }
         .font(.system(size: 10)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).fixedSize()

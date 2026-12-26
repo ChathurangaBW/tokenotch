@@ -133,6 +133,7 @@ The top of the dropdown has a live graph of what is happening right now. Claude 
 
 - The percentages are processor use, not your usage limit. It measures the CPU time of the `claude` command and of the Claude app and its helpers, the same numbers Activity Monitor shows. It reads no conversations or network traffic, and needs no permissions.
 - It only samples, once a second, while the dropdown is open. The rest of the time it only looks for Claude Code sessions, once a minute, which takes well under a millisecond.
+- Don't need it? Turn off **CPU graph** in the gear menu. The graph goes away, in the menu bar too, and Tokenotch stops measuring processor use. The line with your sessions stays.
 
 ### Sessions
 
@@ -143,7 +144,7 @@ Under the graph, a line tells you how many Claude Code sessions are open and how
 </div>
 
 - The numbers come from Claude Code itself: it keeps a small file for each open session in `~/.claude/sessions`, which says whether that session is busy or idle. The searches and helpers Claude Code starts are not counted as sessions.
-- If a session has no such file, Tokenotch goes by the running `claude` process, and calls it working when it uses at least 3% of a core.
+- If a session has no such file, Tokenotch goes by the running `claude` process, and calls it working when it uses at least 3% of a core. With **CPU graph** off, such a session is counted but never shown as working.
 - Today's numbers only include sessions that were running when Tokenotch looked, so a session that starts and ends within a minute can be missed. Treat `peak` as a lower bound.
 - From those files it reads only the process id, the start time and the busy or idle status, never the conversations.
 
@@ -190,7 +191,8 @@ Tokenotch starts with the account Claude Code is signed in to. Click the name in
 | Sync button | Check usage now, at most once a minute |
 | Open button | Open the Claude app, or claude.ai if it isn't installed |
 | Gear > Menu bar shows | **Session and Weekly** (the limits Claude shows) or **Weekly and Monthly** (an estimate) |
-| Gear > Activity line in menu bar | Draw [recent activity](#activity-in-the-menu-bar) over the session bar. Off by default |
+| Gear > CPU graph | Show the [live graph](#activity) and measure processor use for it. On by default |
+| Gear > Activity line in menu bar | Draw [recent activity](#activity-in-the-menu-bar) over the session bar. Off by default, and needs the CPU graph |
 | Gear > Theme | **Automatic** follows the [calendar](#themes), or keep one theme all year |
 | Gear > Limit alerts | [Notifications and the badge](#limit-alerts) at 75% and 90%. On by default |
 | Gear > Live sync with Claude Code | [Update after every Claude Code reply](#live-sync). Off by default |
