@@ -234,6 +234,7 @@ Prefer Xcode? Open `Tokenotch.xcodeproj` and run the **Tokenotch** or **Tests** 
   <tr>
     <td align="center"><a href="https://github.com/todddube"><img src="https://github.com/todddube.png?size=128" width="64" alt="Todd Dube"><br><b>Todd Dube</b></a><br>Activity graph, session counter,<br>About window, Xcode project,<br>newest copy takes over,<br>idea for the seasonal themes</td>
     <td align="center"><a href="https://github.com/T0ZSKY"><img src="https://github.com/T0ZSKY.png?size=128" width="64" alt="Tom Limon"><br><b>Tom Limon</b></a><br>Christmas theme</td>
+    <td align="center"><a href="https://github.com/AndreaB321"><img src="https://github.com/AndreaB321.png?size=128" width="64" alt="Andrea Boneschi"><br><b>Andrea Boneschi</b></a><br>Option to turn off the CPU graph,<br>npm installs of Claude Code<br>in the graph</td>
   </tr>
 </table>
 
