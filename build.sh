@@ -31,7 +31,10 @@ P
 codesign --force --sign - "$APP"
 if [[ "$1" == --zip ]]; then # package for a GitHub release without installing
   ditto -c -k --keepParent "$APP" build/Tokenotch.zip
-  echo "Packaged build/Tokenotch.zip"; exit 0
+  # Attach both to the release: the app reads latest.json to find updates.
+  printf '{"version":"%s","sha256":"%s","size":%s}\n' "$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")" \
+    "$(shasum -a 256 build/Tokenotch.zip | cut -d' ' -f1)" "$(stat -f %z build/Tokenotch.zip)" > build/latest.json
+  echo "Packaged build/Tokenotch.zip and build/latest.json"; exit 0
 fi
 # Quit a running copy first: replacing the app under a live process would leave the old version running.
 running=

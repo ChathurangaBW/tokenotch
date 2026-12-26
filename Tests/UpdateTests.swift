@@ -40,6 +40,12 @@ private func problem(_ r: Release, over app: URL, id: String) async -> Result {
         ("an unprotected link", answer(url: good.replacingOccurrences(of: "https", with: "http"))), ("a way out of the folder", answer(url: Release.downloads + "../../../x/Tokenotch.zip")),
         ("a strange tag", answer(tag: "latest")), ("a tag with a path", answer(tag: "v1.6/../..")), ("a tag like an option", answer(tag: "-1.6.0")),
         ("GitHub's limit message", Data(#"{"message":"API rate limit exceeded"}"#.utf8)), ("a web page", Data("<html>".utf8)), ("nothing", Data())]
+    // The file that comes with each release
+    func file(_ version: String = "1.6.0", _ sha: String? = nil, _ size: Any = 1000) -> Data { try! JSONSerialization.data(withJSONObject: ["version": version, "sha256": sha ?? sum, "size": size]) }
+    expect("reads latest.json the same way", Release.parse(file()) == read)
+    for (what, data) in [("a path as version", file("../../x")), ("a version with a line break", file("1.6.0\n")), ("a short checksum", file("1.6.0", "ab")), ("a checksum with a line break", file("1.6.0", sum + "\n")), ("no size", file("1.6.0", nil, 0)), ("a size in words", file("1.6.0", nil, "big")), ("half a file", file().dropLast(5))] {
+        expect("refuses latest.json with \(what)", Release.parse(data) == nil)
+    }
     for (what, data) in refused { expect("refuses \(what)", Release.parse(data) == nil) }
 
     // A made-up app, packed like a real release
@@ -102,10 +108,12 @@ private func problem(_ r: Release, over app: URL, id: String) async -> Result {
     let api = dir.appendingPathComponent("latest.json")
     func publish(_ r: Release) { try! answer(tag: "v" + r.version, size: r.size, digest: "sha256:" + r.sha256, url: r.zip.absoluteString).write(to: api) }
     let u = Updater(); var found: [String] = [], opened = 0, opens = true
-    u.api = api; u.downloads = dir.absoluteString; u.app = app; u.id = id; u.version = "1.1.0"
+    u.sources = [api]; u.downloads = dir.absoluteString; u.app = app; u.id = id; u.version = "1.1.0"
     u.onFound = { found.append($0.version) }; u.relaunch = { _ in opened += 1; return opens }; u.patience = .milliseconds(100)
     expect("no answer is not an update", finish { await u.check() } == .unknown && u.state == .none)
     publish(fine); expect("the same version is the newest", finish { await u.check() } == .newest && u.state == .none && found.isEmpty)
+    let gone = dir.appendingPathComponent("gone.json"), broken = dir.appendingPathComponent("broken.json"); try! Data("{".utf8).write(to: broken)
+    u.sources = [gone, broken, api]; expect("asks the next place when one doesn't answer", finish { await u.check() } == .newest); u.sources = [api]
     let next = pack("1.2.0"); publish(next)
     expect("finds a new one", finish { await u.check() } == .found("1.2.0") && u.state == .available(next) && found == ["1.2.0"])
     _ = finish { await u.check() }; expect("and announces it once", found == ["1.2.0"])
@@ -114,10 +122,10 @@ private func problem(_ r: Release, over app: URL, id: String) async -> Result {
     try! fm.moveItem(at: dir.appendingPathComponent("away.zip"), to: next.zip)
     finish { async let a: Void = u.install(); async let b: Void = u.install(); _ = await (a, b) }
     expect("two clicks install once, then it restarts", installed() == "1.2.0" && opened == 1)
-    let later = Updater(); later.api = api; later.downloads = dir.absoluteString; later.app = app; later.id = id; later.version = "1.1.0"; later.relaunch = { _ in opens }; opens = false
+    let later = Updater(); later.sources = [api]; later.downloads = dir.absoluteString; later.app = app; later.id = id; later.version = "1.1.0"; later.relaunch = { _ in opens }; opens = false
     finish { _ = await later.check(); await later.install() }
     if case .failed(_, let why) = later.state { expect("says so if it can't restart", why.contains("open it again")) } else { expect("says so if it can't restart", false) }
-    let quiet = Updater(); quiet.api = api; quiet.downloads = dir.absoluteString; quiet.version = "1.1.0"
+    let quiet = Updater(); quiet.sources = [api]; quiet.downloads = dir.absoluteString; quiet.version = "1.1.0"
     UserDefaults.standard.set(false, forKey: "checkUpdates"); quiet.checkIfDue(); RunLoop.main.run(until: Date().addingTimeInterval(0.5)); expect("turned off, it doesn't look by itself", quiet.state == .none)
     UserDefaults.standard.set(true, forKey: "checkUpdates"); quiet.checkIfDue(); RunLoop.main.run(until: Date().addingTimeInterval(1)); expect("turned on, it does", quiet.state == .available(next))
 }

@@ -5,25 +5,43 @@ import Security
 /// A published version of Tokenotch, as GitHub describes it.
 struct Release: Equatable, Sendable {
     static let downloads = "https://github.com/ChathurangaBW/tokenotch/releases/download/"
-    static let latest = URL(string: "https://api.github.com/repos/ChathurangaBW/tokenotch/releases/latest")!
+    /// Where to look, in this order. The small file that comes with each release has no limit; GitHub's API answers only
+    /// 60 times an hour for everyone on the same internet connection.
+    static let latest = [URL(string: "https://github.com/ChathurangaBW/tokenotch/releases/latest/download/latest.json")!,
+                         URL(string: "https://api.github.com/repos/ChathurangaBW/tokenotch/releases/latest")!]
     static let page = URL(string: "https://github.com/ChathurangaBW/tokenotch/releases/latest")!
 
     let version: String, zip: URL, sha256: String, size: Int
 
-    /// Reads GitHub's answer. Nil unless it is a finished release with a checksum, and its zip is in this project's own downloads.
+    /// Reads either answer. Nil unless it is complete and makes sense.
     static func parse(_ data: Data, from downloads: String = downloads) -> Release? {
+        parseFile(data, from: downloads) ?? parseAPI(data, from: downloads)
+    }
+
+    /// `latest.json`, made by `build.sh --zip`. The link isn't in it: it always follows from the version.
+    private static func parseFile(_ data: Data, from downloads: String) -> Release? {
+        struct File: Decodable { var version: String; var sha256: String; var size: Int }
+        guard let f = try? JSONDecoder().decode(File.self, from: data) else { return nil }
+        return make(version: f.version, zip: downloads + "v\(f.version)/Tokenotch.zip", sha256: f.sha256, size: f.size)
+    }
+
+    /// GitHub's API: only a finished release with a checksum, and a zip in this project's own downloads.
+    private static func parseAPI(_ data: Data, from downloads: String) -> Release? {
         struct Answer: Decodable {
             struct Asset: Decodable { var name: String; var size: Int; var digest: String?; var browser_download_url: String }
             var tag_name: String; var draft: Bool?; var prerelease: Bool?; var assets: [Asset]
         }
         guard let a = try? JSONDecoder().decode(Answer.self, from: data), a.draft != true, a.prerelease != true,
-              let file = a.assets.first(where: { $0.name == "Tokenotch.zip" }), (1...50_000_000).contains(file.size),
-              file.browser_download_url.hasPrefix(downloads), !file.browser_download_url.contains(".."), let zip = URL(string: file.browser_download_url),
-              let digest = file.digest?.lowercased(), digest.range(of: "^sha256:[0-9a-f]{64}$", options: .regularExpression) != nil
-        else { return nil }
-        let version = a.tag_name.hasPrefix("v") ? String(a.tag_name.dropFirst()) : a.tag_name
-        guard version.range(of: #"^\d{1,4}(\.\d{1,4}){1,3}$"#, options: .regularExpression) != nil else { return nil }
-        return Release(version: version, zip: zip, sha256: String(digest.dropFirst(7)), size: file.size)
+              let file = a.assets.first(where: { $0.name == "Tokenotch.zip" }), file.browser_download_url.hasPrefix(downloads),
+              let digest = file.digest, digest.hasPrefix("sha256:") else { return nil }
+        return make(version: a.tag_name.hasPrefix("v") ? String(a.tag_name.dropFirst()) : a.tag_name, zip: file.browser_download_url,
+                    sha256: String(digest.dropFirst(7)), size: file.size)
+    }
+
+    private static func make(version: String, zip: String, sha256: String, size: Int) -> Release? {
+        guard version.range(of: #"^\d{1,4}(\.\d{1,4}){1,3}\z"#, options: .regularExpression) != nil, !zip.contains(".."), let zip = URL(string: zip),
+              sha256.range(of: #"^[0-9a-fA-F]{64}\z"#, options: .regularExpression) != nil, (1...50_000_000).contains(size) else { return nil }
+        return Release(version: version, zip: zip, sha256: sha256.lowercased(), size: size)
     }
 
     func isNewer(than other: String) -> Bool { Self.compare(version, other) == .orderedDescending }
@@ -120,7 +138,7 @@ enum UpdateInstaller {
     static var isOn: Bool { UserDefaults.standard.object(forKey: "checkUpdates") == nil || UserDefaults.standard.bool(forKey: "checkUpdates") }
 
     // Only tests change these.
-    var api = Release.latest, downloads = Release.downloads
+    var sources = Release.latest, downloads = Release.downloads
     var app = Bundle.main.bundleURL, id = Bundle.main.bundleIdentifier ?? "", version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     var relaunch: @MainActor (URL) async -> Bool = Updater.openNew
     var patience = Duration.seconds(15)
@@ -151,8 +169,12 @@ enum UpdateInstaller {
         checking = true; defer { checking = false }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("tokenotch-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: file) }
-        guard await UpdateInstaller.fetch(api, to: file, limit: 1_000_000), let data = try? Data(contentsOf: file),
-              let release = Release.parse(data, from: downloads) else { return .unknown }
+        var answer: Release?
+        for source in sources where answer == nil {
+            guard await UpdateInstaller.fetch(source, to: file, limit: 1_000_000), let data = try? Data(contentsOf: file) else { continue }
+            answer = Release.parse(data, from: downloads)
+        }
+        guard let release = answer else { return .unknown }
         last = Date()
         if case .installing(let r) = state { return .found(r.version) } // started meanwhile
         guard release.isNewer(than: version) else { state = .none; return .newest }

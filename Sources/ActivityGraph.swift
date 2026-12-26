@@ -142,6 +142,7 @@ private final class ActivityGraphView: NSView {
     private enum Pace { case linear, custom }
     private static func glide(_ key: String, from: Any, _ pace: Pace) -> CABasicAnimation {
         let a = CABasicAnimation(keyPath: key); a.fromValue = from; a.duration = 1
+        a.fillMode = .backwards // a picture drawn just before it begins must not show where it ends
         a.timingFunction = pace == .linear ? CAMediaTimingFunction(name: .linear) : CAMediaTimingFunction(controlPoints: 0.5, 0, 0.5, 1)
         return a
     }
