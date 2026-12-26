@@ -42,6 +42,9 @@ import Foundation
     expect("shows Claude's own rounded number, tracks the precise one", first.weekly?.percent == 12 && first.month.points == 11.2)
     expect("missing session is empty, credits and split shown", first.session == nil && first.credits?.percent == 7 && first.shares.count == 1)
     write("{\"oauthAcc"); first.load(); expect("half-written file keeps last numbers", first.weekly?.percent == 12)
+    let whole = primaryJSON(account: "p", cache: "p"); var lost: [Int] = []
+    for n in stride(from: 1, to: whole.count - 1, by: 7) { write(String(whole.prefix(n))); first.load(); if first.weekly?.percent != 12 || first.signedOut { lost.append(n) } }
+    expect("cut off anywhere, the file never costs the numbers", lost.isEmpty)
     write(primaryJSON(account: "q", cache: "p")); first.load(); expect("other account's numbers are not shown", first.weekly == nil)
     write("{}"); first.load(); expect("signing out clears the numbers", first.signedOut && first.weekly == nil && first.account.email.isEmpty)
     write(primaryJSON(account: "p", cache: "p")); first.load()

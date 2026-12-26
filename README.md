@@ -27,7 +27,7 @@ Two small bars in the menu bar show your current session and weekly Claude usage
 - **Enjoy the seasons.** Clawd dresses up and moves differently through the year.
 - **Keep it light.** About 15 MB of memory in the menu bar, a native app, and no analytics.
 
-Unofficial project, not affiliated with or endorsed by Anthropic. Screenshots use made-up accounts and activity.
+Made by [ChathurangaBW](https://github.com/ChathurangaBW). Not affiliated with or endorsed by Anthropic. Screenshots use made-up accounts and activity.
 
 <div align="center">
 <table>
