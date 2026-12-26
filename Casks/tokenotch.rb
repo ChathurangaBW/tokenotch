@@ -1,6 +1,6 @@
 cask "tokenotch" do
-  version "1.5.1"
-  sha256 "a673b93bfe04acb21092ed293718d034c168a8c8771d15f1166acc210dcd910d"
+  version "1.6.0"
+  sha256 "fce80e9abb1e11f74130b8e686610f754481e489436182a6ef661fd2a7ada017"
 
   url "https://github.com/ChathurangaBW/tokenotch/releases/download/v#{version}/Tokenotch.zip"
   name "Tokenotch"
