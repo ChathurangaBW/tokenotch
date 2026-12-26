@@ -4,21 +4,25 @@ import SwiftUI
 
 /// The settings behind the gear. Only redrawn when `model` changes.
 struct GearMenu: View, Equatable {
-    struct Model: Equatable { var liveOn: Bool; var atLogin: Bool }
+    struct Model: Equatable { var liveOn: Bool; var atLogin: Bool; var update: String? }
     let model: Model
     let manager: AccountManager
+    let updater: Updater
     @Binding var atLogin: Bool
     @AppStorage("secondBar") private var secondBar = "session"
     @AppStorage("cpuGraph") private var cpuGraph = true
     @AppStorage("menuBarActivity") private var menuBarActivity = false
     @AppStorage("theme") private var theme = Theme.automatic
     @AppStorage("limitAlerts") private var alerts = true
+    @AppStorage("checkUpdates") private var checkUpdates = true
     nonisolated static func == (a: GearMenu, b: GearMenu) -> Bool { a.model == b.model }
 
     var body: some View {
         Menu {
             Text(AppInfo.versionLine)
             Button("About Tokenotch…") { (NSApp.delegate as? AppDelegate)?.close(); AppInfo.showAbout() } // the dropdown floats above ordinary windows
+            if let version = model.update { Button("Update to \(version)") { Task { await updater.install() } } }
+            else { Button("Check for Updates") { checkNow() } }
             Divider()
             Picker("Menu bar shows", selection: $secondBar) {
                 Text("Session and Weekly").tag("session"); Text("Weekly and Monthly").tag("month")
@@ -41,10 +45,22 @@ struct GearMenu: View, Equatable {
                 atLogin = SMAppService.mainApp.status == .enabled
                 if on && SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
             }))
+            Toggle("Check for updates automatically", isOn: $checkUpdates)
             Divider()
             Button("Quit") { NSApp.terminate(nil) }
         } label: { Image(systemName: "gearshape") }
         .menuStyle(.button).menuIndicator(.hidden).fixedSize().help("Settings").accessibilityLabel("Settings")
+    }
+
+    private func checkNow() {
+        manager.show("Checking for updates…")
+        Task {
+            switch await updater.check() {
+            case .newest: manager.show("Tokenotch \(updater.version) is the newest version")
+            case .unknown: manager.show("Couldn't check for updates")
+            case .found(let version): manager.show("Tokenotch \(version) is available")
+            }
+        }
     }
 }
 
