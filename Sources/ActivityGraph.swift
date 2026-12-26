@@ -64,7 +64,7 @@ struct ActivityGraph: View {
             dot(color, on: running)
             Text(name)
             // Always as wide as the longest value, so the dots and names don't jump when it changes.
-            Text("100%").hidden().overlay(alignment: .trailing) { Text(ActivityRules.label(percent: percent, running: running)).fixedSize() }
+            Text("100%").hidden().overlay(alignment: .leading) { Text(ActivityRules.label(percent: percent, running: running)).fixedSize() }
         }
         .font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.8)).lineLimit(1).fixedSize()
     }
