@@ -85,7 +85,7 @@ final class NotchPanel: NSPanel {
         Alerts.shared.onUpdate = { [weak self] in Task { await self?.updater.check(); await self?.updater.install() } } // it may have been started by that click
         if !CommandLine.arguments.contains("--pin-open") { updater.start() }
         if CommandLine.arguments.contains("--updated") { // the copy that installed this one was asked to open it
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in open(); manager.show("Updated to Tokenotch \(updater.version)") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in open(); manager.show("Updated to \(updater.version)") }
         }
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in

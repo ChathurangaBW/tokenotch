@@ -56,9 +56,9 @@ struct GearMenu: View, Equatable {
         manager.show("Checking for updates…")
         Task {
             switch await updater.check() {
-            case .newest: manager.show("Tokenotch \(updater.version) is the newest version")
+            case .newest: manager.show("You have the newest version")
             case .unknown: manager.show("Couldn't check for updates")
-            case .found(let version): manager.show("Tokenotch \(version) is available")
+            case .found(let version): manager.show("Version \(version) is out")
             }
         }
     }
