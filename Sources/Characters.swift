@@ -210,19 +210,20 @@ struct Motion {
                 let up = ramp(t, 1.15, 1.35) - ramp(t, 2.05, 2.25)
                 return Motion(y: 5 * up + (t > 1.5 && t < 1.95 ? 0.6 * abs(sin((t - 1.5) * 14)) : 0), picture: t > 1.72 && t < 1.82 ? 1 : 0) },
             Part(pictures: [["..ll.pp.", ".mllppb.", "bBbBbBbB", "BbBbBbBb", "bBbBbBbB", ".BbBbBb."]], x: 0, y: 0),
-            Part(pictures: [long], x: 11, y: 11, inMenuBar: true, move: ear(-1)),
-            Part(pictures: [long], x: 18, y: 11, inMenuBar: true, move: ear(1)),
+            Part(pictures: [["ww.", "www", "wwW", "wW."]], x: 22, y: 1, pivot: CGPoint(x: 0, y: 0.5)) { t in Motion(turn: 8 * speed(t), width: 1 + 0.12 * abs(speed(t))) },
+            Part(pictures: [["wwwwwwwwwwww"]], x: 11, y: 10, inMenuBar: true), // the band that holds his ears
+            Part(pictures: [long], x: 11, y: 10, inMenuBar: true, move: ear(-1)),
+            Part(pictures: [long], x: 18, y: 10, inMenuBar: true, move: ear(1)),
         ], body: [
-            "...wwwwwwwwww...",
-            "..wwwwwwwwwwww..",
-            "..wwokooookoww..",
-            "..wwokooookoww..",
-            "wwwpoohhoopowwww",
-            "wwwwoooooooowwww",
-            "..wwwwppppwwww..",
-            "..wwwppppppwww..",
-            "..WwwppppppwwW..",
-        ], bodyX: 9, bodyY: 2, behind: 5, legs: [(2, [".ww", "wwW"]), (11, ["ww.", "Www"])], menuBar: 9..<25, length: length)
+            "..oooooooooooo..",
+            "..oooooooooooo..",
+            "..ookooooookoo..",
+            "..ookooooookoo..",
+            "oooopoohhoopoooo",
+            "ooooooowwooooooo",
+            "..oowwwwwwwwoo..",
+            "..OOwwwwwwwwOO..",
+        ], bodyX: 9, bodyY: 2, behind: 7, legs: thin, menuBar: 9..<25, length: length)
     }()
 
     // MARK: Halloween
@@ -249,23 +250,22 @@ struct Motion {
                 "..........vV....",
                 ".........vvV....",
                 "........vvV.....",
-                ".......lvvV.....",
-                "......lvvvvV....",
-                ".....aaYyyYaa...",
-                "..VvvvvvvvvvvvV.",
+                "......lvvvV.....",
+                "......aaYyaa....",
+                "...VvvvvvvvvvV..",
             ]], x: 6, y: 12, pivot: CGPoint(x: 0.5, y: 0), inMenuBar: true) { t in Motion(turn: 3 * wave(t, length, 2, 0.1)) },
             Part(pictures: [pumpkin, pumpkin.map { $0.replacingOccurrences(of: "k", with: "y") }, pumpkin.map { $0.replacingOccurrences(of: "k", with: "Y") }], x: 21, y: -2, pivot: CGPoint(x: 0.5, y: 1)) { t in
                 Motion(turn: 12 * wave(t, length, 3), picture: [1, 1, 2, 1, 1, 1, 0, 1, 2, 1, 1][Int(t * 9) % 11]) },
         ], body: [
+            "..oooooooooooo..",
             "..oooooooooooo..",
             "..ookooooookoo..",
             "..ookooooookoo..",
             "oooooooooooooooo",
             "oooooooooooooooo",
             "..vvvvvyyvvvvv..",
-            "..vVvvvvvvvvVv..",
-            "..VvvVvvvvVvvV..",
-        ], bodyX: 6, bodyY: 4, behind: 2, legs: thin, menuBar: 6..<22, length: length)
+            "..oooooooooooo..",
+        ], bodyX: 6, bodyY: 4, behind: 2, legs: [3, 5, 10, 12].map { ($0, ["o", "o"]) }, menuBar: 6..<22, length: length)
     }()
 }
 
