@@ -62,9 +62,11 @@ struct ActivityGraph: View {
     private func legend(_ name: String, _ color: Color, _ percent: Double, _ running: Bool) -> some View {
         HStack(spacing: 4) {
             dot(color, on: running)
-            Text("\(name) \(ActivityRules.label(percent: percent, running: running))").monospacedDigit()
+            Text(name)
+            // Always as wide as the longest value, so the dots and names don't jump when it changes.
+            Text("100%").hidden().overlay(alignment: .trailing) { Text(ActivityRules.label(percent: percent, running: running)).fixedSize() }
         }
-        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).fixedSize()
+        .font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.8)).lineLimit(1).fixedSize()
     }
 }
 
@@ -122,7 +124,7 @@ private final class ActivityGraphView: NSView {
         line.contentsScale = window?.backingScaleFactor ?? 2
         line.lines = shown; line.mid = mid; line.room = room
         line.bounds = CGRect(x: 0, y: 0, width: max(w, code.last?.x ?? 0).rounded(.up), height: bounds.height); line.position = .zero
-        line.setNeedsDisplay()
+        line.setNeedsDisplay(); line.displayIfNeeded() // now, so it changes in the same moment as its position
         let end = CATransform3DTranslate(CATransform3DMakeScale(motion.scale, 1, 1), motion.shift(width: w), 0, 0)
         line.transform = end; line.removeAllAnimations()
         if graph.moves { line.add(Self.glide("transform", from: CATransform3DIdentity, .linear), forKey: "glide") }
@@ -162,6 +164,9 @@ private final class LineLayer: CALayer {
     /// Claude Code above the middle, the Claude app below it. Empty when there is nothing to show.
     var lines: [[CGPoint]] = []
     var mid = 0.0, room = 0.0
+
+    /// Core Animation would fade from one drawing to the next, which makes the whole line flash with every reading.
+    override func action(forKey event: String) -> CAAction? { nil }
 
     override func draw(in gc: CGContext) {
         gc.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.18))
