@@ -5,6 +5,7 @@ import Foundation
     expect("the claude command is Claude Code", ActivityRules.kind(name: "claude", path: "/opt/homebrew/bin/claude") == .code)
     expect("the native installer's versioned file is Claude Code", ActivityRules.kind(name: "2.1.99", path: "/Users/x/.local/share/claude/versions/2.1.99") == .code)
     expect("a Homebrew install is Claude Code", ActivityRules.kind(name: "claude", path: "/opt/homebrew/Caskroom/claude-code/2.1.352/claude") == .code)
+    expect("an npm install is Claude Code", ActivityRules.kind(name: "claude.exe", path: "/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe") == .code)
     expect("the app and its helpers are the desktop app", ActivityRules.kind(name: "Claude Helper", path: "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper") == .desktop)
     expect("Chrome's helper doesn't make a closed app look open", ActivityRules.kind(name: "chrome-native-host", path: "/Applications/Claude.app/Contents/Helpers/chrome-native-host") == nil)
     expect("other apps are ignored", ActivityRules.kind(name: "Safari", path: "/Applications/Safari.app/Contents/MacOS/Safari") == nil

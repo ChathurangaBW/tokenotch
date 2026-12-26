@@ -25,7 +25,8 @@ enum ActivityRules {
         if path.contains("/Claude.app/") { return .desktop } // the app and all its helper processes
         // Started through a link, a process takes its name from the real file, which the native installer
         // names after the version (`.../claude/versions/2.1.0`), so the folder is matched too.
-        if name == "claude" || path.contains("/claude/versions/") { return .code }
+        // The npm package names its program `claude.exe`, on the Mac too.
+        if name == "claude" || name == "claude.exe" || path.contains("/claude/versions/") { return .code }
         return nil
     }
 
