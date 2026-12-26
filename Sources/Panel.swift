@@ -152,11 +152,15 @@ struct HoverIcon: ButtonStyle {
 
 /// Capsule button for the sign-in prompts; dims itself when disabled.
 struct PillButton: ButtonStyle {
+    /// The one to choose: in Clawd's colour.
+    var main = false
     @Environment(\.isEnabled) private var enabled
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 11, weight: .medium)).padding(.horizontal, 10).padding(.vertical, 4)
-            .background(Capsule().fill(.white.opacity(configuration.isPressed ? 0.32 : hover && enabled ? 0.24 : 0.16)))
+        configuration.label.font(.system(size: 11, weight: main ? .semibold : .medium)).lineLimit(1).fixedSize().padding(.horizontal, 10).padding(.vertical, 4)
+            .foregroundStyle(main ? .black : .white)
+            .background(Capsule().fill(main ? coralText.opacity(configuration.isPressed ? 0.75 : hover && enabled ? 0.9 : 1)
+                                            : .white.opacity(configuration.isPressed ? 0.32 : hover && enabled ? 0.24 : 0.16)))
             .opacity(enabled ? 1 : 0.45).contentShape(Capsule()).onHover { hover = $0 }
     }
 }
@@ -164,6 +168,7 @@ struct PillButton: ButtonStyle {
 /// The panel itself: grows out of the menu bar icon and shows the selected account.
 struct NotchView: View {
     @ObservedObject var manager: AccountManager
+    @ObservedObject var updater: Updater
     @ObservedObject var state: PanelState
     private var store: UsageStore { manager.selected }
     private var theme: Theme { state.theme }
@@ -266,6 +271,7 @@ struct NotchView: View {
                     Button("Sign In") { manager.beginSignIn(store) }
                     Button("Use SSO") { manager.beginSignIn(store, sso: true) } } }
                 else { meters }
+                if updater.state != .none { updateRow }
 
                 HStack(spacing: 4) {
                     HStack(spacing: 6) {
@@ -283,7 +289,7 @@ struct NotchView: View {
                     .disabled(store.refreshing).help("Sync now").accessibilityLabel("Sync now")
                     Button { NSWorkspace.shared.open(claudeAppURL ?? URL(string: "https://claude.ai")!) } label: { Image(systemName: "arrow.up.forward.app") }
                         .help("Open Claude").accessibilityLabel("Open Claude")
-                    GearMenu(model: menus.held(.init(liveOn: manager.liveOn, atLogin: atLogin)), manager: manager, atLogin: $atLogin).equatable()
+                    GearMenu(model: menus.held(.init(liveOn: manager.liveOn, atLogin: atLogin, update: updater.state.release?.version)), manager: manager, updater: updater, atLogin: $atLogin).equatable()
                 }
                 .buttonStyle(HoverIcon()).font(.system(size: 12))
             }
@@ -291,6 +297,27 @@ struct NotchView: View {
             .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.35), value: cpuGraph)
             .padding(.horizontal, 16).padding(.bottom, 13)
             .padding(.top, 14)
+        }
+    }
+
+    /// A new version, with the button that installs it.
+    @ViewBuilder private var updateRow: some View {
+        switch updater.state {
+        case .none: EmptyView()
+        case .available(let r):
+            HStack(spacing: 6) {
+                Text("Version \(r.version)").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 4)
+                Button("What's New") { NSWorkspace.shared.open(Release.page) }.buttonStyle(PillButton())
+                Button("Update") { Task { await updater.install() } }.buttonStyle(PillButton(main: true)).help("Downloads it, checks it and restarts Tokenotch")
+            }
+        case .installing(let r):
+            Text("Updating to \(r.version)…").font(.system(size: 12, weight: .semibold)).lineLimit(1).frame(height: 22)
+        case .failed(let r, let why):
+            prompt("Couldn't update to \(r.version)", why) {
+                Button("Try Again") { Task { await updater.install() } }
+                Button("Download It Yourself") { NSWorkspace.shared.open(Release.page) }
+            }
         }
     }
 

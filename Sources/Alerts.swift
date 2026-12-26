@@ -1,18 +1,27 @@
 import AppKit
 @preconcurrency import UserNotifications
 
-/// Shows limit alerts as Mac notifications. Clicking one opens the dropdown.
+/// Shows limit alerts and new versions as Mac notifications. Clicking one opens the dropdown.
 @MainActor final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Alerts()
     static var isOn: Bool { UserDefaults.standard.object(forKey: "limitAlerts") == nil || UserDefaults.standard.bool(forKey: "limitAlerts") }
     var onClick: () -> Void = {}
+    /// "Update" was chosen on the notification about a new version.
+    var onUpdate: () -> Void = {}
 
     private var waiting: [String: Task<Void, Never>] = [:]
     private static func permission() async -> UNAuthorizationStatus { await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
 
+    /// Answers clicks on notifications, also those from before the app was started.
+    func listen() {
+        guard Bundle.main.bundleIdentifier != nil else { return } // the bare program has no notifications
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories([UNNotificationCategory(identifier: "update", actions: [UNNotificationAction(identifier: "update", title: "Update")], intentIdentifiers: [])])
+    }
+
     /// Asks macOS for permission. It shows its question only once; `denied` runs if the answer is or was no.
     func ask(denied: @escaping @MainActor () -> Void = {}) {
-        UNUserNotificationCenter.current().delegate = self
         Task {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             if await Self.permission() == .denied { denied() }
@@ -24,11 +33,25 @@ import AppKit
         content.title = alert.title; content.body = alert.body
         if let account = alert.account { content.subtitle = account }
         if alert.critical { content.sound = .default }
-        let request = UNNotificationRequest(identifier: alert.id, content: content, trigger: nil)
-        waiting[alert.id]?.cancel()
-        waiting[alert.id] = Task {
+        post(content, id: alert.id, until: alert.until)
+    }
+
+    /// Tells about a new version, with a button to install it.
+    func show(_ release: Release) {
+        let content = UNMutableNotificationContent()
+        content.title = "Tokenotch \(release.version) is available"
+        content.body = "Choose Update here or in Tokenotch. It takes a few seconds."
+        content.categoryIdentifier = "update"
+        ask() // does nothing if macOS asked before
+        post(content, id: "update", until: Date().addingTimeInterval(3600))
+    }
+
+    private func post(_ content: UNNotificationContent, id: String, until: Date) {
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
+        waiting[id]?.cancel()
+        waiting[id] = Task {
             // The first alert can come while macOS is still asking for permission: wait for the answer, but not past the reset.
-            while !Task.isCancelled, Date() < alert.until {
+            while !Task.isCancelled, Date() < until {
                 switch await Self.permission() {
                 case .notDetermined: try? await Task.sleep(for: .seconds(3))
                 case .denied: return
@@ -46,6 +69,7 @@ import AppKit
         [.banner, .list, .sound]
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        await MainActor.run { onClick() }
+        let update = response.actionIdentifier == "update"
+        await MainActor.run { onClick(); if update { onUpdate() } }
     }
 }

@@ -57,7 +57,7 @@ brew tap chathurangabw/tokenotch https://github.com/ChathurangaBW/tokenotch
 brew install --cask chathurangabw/tokenotch/tokenotch
 ```
 
-To update later, run `brew upgrade --cask tokenotch`.
+From version 1.6.0, Tokenotch updates itself. See [Updates](#updates).
 
 **Or download:** get `Tokenotch.zip` from [Releases](https://github.com/ChathurangaBW/tokenotch/releases), unzip it and move the app to Applications.
 
@@ -129,7 +129,7 @@ Prefer one look all year? Choose it under **Theme** in the gear menu. With Reduc
 
 ## Activity
 
-The top of the dropdown has a live graph of what is happening right now. Claude Code is drawn above the centre line in cyan and the Claude app below it in violet, so you can see at a glance which one is busy. The legend says `idle` when one is quiet and `off` when it isn't running.
+The top of the dropdown has a live graph of what is happening right now. Claude Code is drawn above the centre line in cyan and the Claude app below it in violet, so you can see at a glance which one is busy. The line starts as soon as you open the dropdown, and grows to the last minute. The legend says `idle` when one is quiet and `off` when it isn't running.
 
 - The percentages are processor use, not your usage limit. It measures the CPU time of the `claude` command and of the Claude app and its helpers, the same numbers Activity Monitor shows. It reads no conversations or network traffic, and needs no permissions.
 - It only samples, once a second, while the dropdown is open. The rest of the time it only looks for Claude Code sessions, once a minute, which takes well under a millisecond.
@@ -183,6 +183,19 @@ Tokenotch starts with the account Claude Code is signed in to. Click the name in
 - Switching accounts changes what Tokenotch shows. It does not change the account Claude Code uses.
 - API (Console) accounts are not supported, because they have no plan limits to show.
 
+## Updates
+
+Tokenotch looks for a new version on GitHub when it starts and twice a day. When there is one, you get a Mac notification, and the dropdown shows an **Update** button.
+
+<img src="docs/update.png" width="380" alt="The dropdown with a new version, a What's New button and an Update button">
+
+- **Update** downloads the new version, checks it, replaces the app and restarts it. It takes a few seconds, and your settings and accounts stay as they are.
+- Before anything is replaced, the download must match the checksum GitHub publishes, and must be a complete Tokenotch in the right version that runs on your macOS. If not, your version stays.
+- Installed with Homebrew? This works too, and `brew upgrade` then leaves Tokenotch alone.
+- To look right away, choose **Check for Updates** in the gear menu. To stop the automatic checks, turn off **Check for updates automatically**.
+
+Versions before 1.6.0 can't do this yet, so update those once with `brew upgrade --cask tokenotch` or the download.
+
 ## Options
 
 | Where | What you can do |
@@ -197,13 +210,15 @@ Tokenotch starts with the account Claude Code is signed in to. Click the name in
 | Gear > Limit alerts | [Notifications and the badge](#limit-alerts) at 75% and 90%. On by default |
 | Gear > Live sync with Claude Code | [Update after every Claude Code reply](#live-sync). Off by default |
 | Gear > Open at login | Start Tokenotch with your Mac |
+| Gear > Check for Updates | Look for a [new version](#updates) now |
+| Gear > Check for updates automatically | Look by itself, twice a day. On by default |
 | Gear > About Tokenotch | See the version and project details |
 
 ## How it works
 
 - Every 5 minutes for the account you're looking at (15 for your other accounts), and when you open the dropdown, it runs `claude -p "/usage"`, which makes no model call and uses no tokens. Claude limits how often usage can be checked, so Tokenotch waits longer if a check is refused. With [Live sync](#live-sync), numbers also arrive after each reply.
 - It then reads the usage and account details Claude Code stores in `~/.claude.json`, or in the folder of an added account. This file and its format are internal to Claude Code and may change without notice.
-- It does not read your password or login token, and has no analytics or network code of its own.
+- It does not read your password or login token, and has no analytics. Its only connection of its own is to GitHub, to look for a new version. Turn that off with **Check for updates automatically** in the gear menu.
 
 ## Development
 

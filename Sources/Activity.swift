@@ -232,12 +232,37 @@ struct ActivityHistory: Equatable {
     static let length = 60
     private(set) var code = [Double](repeating: 0, count: length)
     private(set) var desktop = [Double](repeating: 0, count: length)
+    /// How many of them were really measured since it started, up to `length`. The rest are only zeros.
+    private(set) var measured = 0
     /// Claude Code and the Claude app added together.
     var total: [Double] { zip(code, desktop).map { $0 + $1 } }
     mutating func push(_ s: ActivitySample) {
+        measured = min(Self.length, measured + 1)
         code.removeFirst(); code.append(s.code)
         desktop.removeFirst(); desktop.append(s.desktop)
     }
+}
+
+/// Where the dropdown's graph puts its readings. The newest one starts just outside the right edge and glides in until the next
+/// reading arrives. A new graph shows few readings, wide apart, and then slowly zooms out to the last minute, so it is never an
+/// empty line that takes a minute to fill.
+struct GraphMotion: Equatable {
+    /// Seconds across the graph: when it is new, and when it is full.
+    static let shortest = 7, longest = ActivityHistory.length - 2
+    /// Readings to draw. The first is drawn twice, so there is a line from the start.
+    let points: Int
+    private let from: Double, to: Double
+
+    init(measured: Int) {
+        points = measured == 0 ? 0 : min(ActivityHistory.length, measured + 1)
+        func span(_ n: Int) -> Double { Double(min(Self.longest, max(Self.shortest, n))) }
+        from = span(points - 2); to = span(points - 1)
+    }
+    /// How far a reading is from the left edge just after the newest one arrived. `age` 0 is the newest.
+    func start(age: Int, width: Double) -> Double { width - Double(age - 1) * width / from }
+    /// What the whole line does until the next reading: move by `shift` while its width changes by `scale`.
+    var scale: Double { from / to }
+    func shift(width: Double) -> Double { from == to ? -width / from : 0 }
 }
 
 /// Claude Code sessions seen today: how many different ones, and the most at once.
@@ -280,7 +305,7 @@ struct SessionStats: Equatable, Codable {
     /// Always up to date, for the menu bar.
     private(set) var recent = ActivityHistory()
     private var recentLatest = ActivitySample()
-    /// When the newest reading arrived, so the graph can glide between readings.
+    /// When the newest reading arrived.
     private(set) var lastAt = Date()
     /// Fires after every reading.
     let updates = PassthroughSubject<Void, Never>()
@@ -310,14 +335,17 @@ struct SessionStats: Equatable, Codable {
         timer?.invalidate(); sampler.reset()
         watcher?.invalidate(); watcher = nil
         // Don't show the minute from the last time as if it were now.
-        // The first sample is a baseline, so the first real reading covers one second. It has no CPU use yet, but does have the open sessions.
+        // The first sample is a baseline, so the first real reading covers the time since then. It has no CPU use yet, but does have the open sessions.
         recent = ActivityHistory(); recentLatest = read()
         note(recentLatest)
         if isViewed { history = recent; latest = recentLatest }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        // The first reading comes sooner, so the graph starts at once.
+        let t = Timer(fire: Date().addingTimeInterval(0.3), interval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        timer?.tolerance = 0.2
+        t.tolerance = 0.05 // the graph glides from one reading to the next
+        RunLoop.main.add(t, forMode: .common) // also while a menu is open
+        timer = t
     }
 
     /// Stops the once-a-second readings and goes back to the minute scan.

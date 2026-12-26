@@ -14,6 +14,7 @@ final class NotchPanel: NSPanel {
 /// Owns the menu bar item and the panel, and redraws the icon when usage changes.
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     let manager = AccountManager(primaryConfig: demoConfigFromArguments()), state = PanelState()
+    let updater = Updater()
     var store: UsageStore { manager.selected }
     var item: NSStatusItem!
     var panel: NotchPanel!
@@ -77,8 +78,15 @@ final class NotchPanel: NSPanel {
             self?.badge(alert)
         }
         Alerts.shared.onClick = { [weak self] in if self?.state.open == false { self?.open() } }
+        Alerts.shared.listen()
         if Alerts.isOn { Alerts.shared.ask() }
         manager.start(); draw()
+        updater.onFound = { Alerts.shared.show($0) }
+        Alerts.shared.onUpdate = { [weak self] in Task { await self?.updater.check(); await self?.updater.install() } } // it may have been started by that click
+        if !CommandLine.arguments.contains("--pin-open") { updater.start() }
+        if CommandLine.arguments.contains("--updated") { // the copy that installed this one was asked to open it
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in open(); manager.show("Updated to \(updater.version)") }
+        }
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() } } // its position belongs to the old layout
@@ -264,7 +272,7 @@ final class NotchPanel: NSPanel {
     /// Builds the dropdown the first time it is needed: until then the app uses about a third less memory.
     private func buildPanel() {
         guard !(panel.contentView is NSHostingView<NotchView>) else { return }
-        let host = NSHostingView(rootView: NotchView(manager: manager, state: state))
+        let host = NSHostingView(rootView: NotchView(manager: manager, updater: updater, state: state))
         host.sizingOptions = []; host.safeAreaRegions = []
         panel.contentView = host
         host.layoutSubtreeIfNeeded() // drawn closed once, so the first opening animates too
