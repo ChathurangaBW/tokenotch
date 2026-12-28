@@ -11,6 +11,10 @@ struct ActivityGraph: View {
     let open: Bool
     /// Without it, only the line with the sessions is left.
     let cpu: Bool
+    /// Whether the sessions panel is open, and what to do when the pointer reaches or leaves the sessions line, or clicks it.
+    let sessionsShown: Bool, sessionsPinned: Bool
+    let onHover: (Bool) -> Void
+    let onClick: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -44,15 +48,27 @@ struct ActivityGraph: View {
         let today = "Today \(monitor.stats.sessions) · peak \(monitor.stats.peak)"
         return HStack(spacing: 4) {
             if !cpu { dot(codeColor, on: monitor.latest.codeSessions > 0).transition(.opacity) } // the graph's legend is gone, so it says whose sessions these are
-            Text(now)
+            Button(action: onClick) {
+                HStack(spacing: 4) {
+                    Text(now)
+                    if monitor.latest.codeSessions > 0 { Image(systemName: sessionsPinned ? "pin.fill" : "chevron.left").font(.system(size: 7, weight: .bold)) }
+                }
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(sessionsShown ? 0.18 : 0)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(monitor.latest.codeSessions == 0)
+            .background(HoverArea(onChange: onHover))
+            .padding(.leading, -6).padding(.vertical, -2) // the highlight overhangs without moving anything
+            .accessibilityLabel("Claude Code sessions, \(now)")
+            .accessibilityHint(sessionsPinned ? "Hides the list of sessions" : "Keeps the list of sessions open")
             Spacer(minLength: 4)
             Text(today)
         }
         .font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.8)).lineLimit(1)
         .help("Claude Code sessions open on this Mac, and how many are working on something right now. Today counts the different sessions Tokenotch saw, and peak is the most at once. While this is closed it looks once a minute, so a shorter session can be missed.")
-        .accessibilityElement()
-        .accessibilityLabel("Claude Code sessions")
-        .accessibilityValue("\(now). Today \(monitor.stats.sessions) seen, peak \(monitor.stats.peak) at once")
+        .accessibilityElement(children: .contain)
     }
 
     private func dot(_ color: Color, on: Bool) -> some View {

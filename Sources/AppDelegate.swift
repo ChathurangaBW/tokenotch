@@ -18,6 +18,10 @@ final class NotchPanel: NSPanel {
     var store: UsageStore { manager.selected }
     var item: NSStatusItem!
     var panel: NotchPanel!
+    /// Holds the sessions panel beside the dropdown while it is showing.
+    var sidePanel: NotchPanel?
+    /// Removes the sessions panel once its view has faded out; cancelled if it is wanted again before then.
+    var sideHiding: DispatchWorkItem?
     var bag = Set<AnyCancellable>()
     var monitor: Any?
     var appearance: NSKeyValueObservation?
@@ -69,6 +73,8 @@ final class NotchPanel: NSPanel {
         // The activity readings run while the dropdown is open, or all the time if the menu bar shows them.
         state.$open.sink { [weak self] open in DispatchQueue.main.async { MainActor.assumeIsolated {
             self?.state.activity.isViewed = open; self?.syncActivity() } } }.store(in: &bag)
+        state.$sessionsShown.removeDuplicates().sink { [weak self] shown in DispatchQueue.main.async { MainActor.assumeIsolated {
+            self?.showSessions(shown) } } }.store(in: &bag)
         // The menu bar only changes with each reading if it shows the graph.
         state.activity.updates.sink { [weak self] in
             if Self.showsActivity { self?.draw() } }.store(in: &bag)
@@ -310,6 +316,7 @@ final class NotchPanel: NSPanel {
 
     func close() {
         state.open = false
+        state.resetSessions()
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
         next(after: 0.45) { self.panel.orderOut(nil) }
     }

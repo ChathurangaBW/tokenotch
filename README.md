@@ -141,12 +141,18 @@ Under the graph, a line tells you how many Claude Code sessions are open and how
 
 <div align="center">
 <img src="docs/sessions.png" width="380" alt="The line under the CPU graph, showing how many sessions are open and working, today's total and the peak">
+
+Rest the pointer on that line and a panel opens beside the dropdown, listing each open session. It stays open while the pointer is on the line or the panel. Click the line to keep it open (a pin shows that it is), and click again to close it. Click a session to show its folder in Finder.
+
+<img src="docs/sessions-panel.gif" width="620" alt="The pointer rests on the sessions line, a panel listing three sessions slides open beside the dropdown, and it closes when the pointer leaves">
+
+Each row shows the session's name, its folder, whether it is working or idle and for how long, and its processor use. With [Live sync](#live-sync) on, it also shows the model and how full the context is, from the session's next reply. Usage limits belong to your account, so they aren't split by session.
 </div>
 
 - The numbers come from Claude Code itself: it keeps a small file for each open session in `~/.claude/sessions`, which says whether that session is busy or idle. The searches and helpers Claude Code starts are not counted as sessions.
 - If a session has no such file, Tokenotch goes by the running `claude` process, and calls it working when it uses at least 3% of a core. With **CPU graph** off, such a session is counted but never shown as working.
 - Today's numbers only include sessions that were running when Tokenotch looked, so a session that starts and ends within a minute can be missed. Treat `peak` as a lower bound.
-- From those files it reads only the process id, the start time and the busy or idle status, never the conversations.
+- From those files it reads only the process id, the session's id, name and folder, the start time, and the busy or idle status with when it last changed, never the conversations. All of it stays on your Mac.
 
 ### Activity in the menu bar
 

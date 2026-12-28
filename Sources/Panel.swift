@@ -19,6 +19,34 @@ let claudeAppURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "c
     @Published var notch = CGSize(width: 190, height: 32)
     /// Live readings for the activity graph; sampled while the dropdown is open or the menu bar shows the session line.
     let activity = ActivityMonitor()
+
+    /// Whether the sessions panel is showing beside the dropdown.
+    @Published private(set) var sessionsShown = false
+    /// Whether a click is keeping it open.
+    @Published private(set) var sessionsPinned = false
+    private var hover = SessionsHover()
+    private var hoverWork: DispatchWorkItem?
+
+    /// Takes a change of where the pointer is, or of the pin, and shows or hides the sessions panel after its delay.
+    func hovering(_ change: (inout SessionsHover) -> Void) {
+        guard open else { return } // the closing dropdown can still report the pointer
+        change(&hover)
+        sessionsPinned = hover.pinned
+        hoverWork?.cancel(); hoverWork = nil
+        guard let delay = hover.delay(shown: sessionsShown) else { return }
+        let show = hover.wanted
+        let work = DispatchWorkItem { MainActor.assumeIsolated { [weak self] in self?.sessionsShown = show } }
+        hoverWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Hides the sessions panel at once and forgets the pointer and the pin, for when the dropdown closes.
+    func resetSessions() {
+        hoverWork?.cancel(); hoverWork = nil
+        hover = SessionsHover()
+        sessionsShown = false
+        sessionsPinned = false
+    }
 }
 
 /// The system's own see-through material: Liquid Glass on macOS 26, where the older blur is drawn as flat grey, and that blur before it.
@@ -261,7 +289,9 @@ struct NotchView: View {
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
-                ActivityGraph(monitor: state.activity, open: state.open, cpu: cpuGraph)
+                ActivityGraph(monitor: state.activity, open: state.open, cpu: cpuGraph, sessionsShown: state.sessionsShown, sessionsPinned: state.sessionsPinned,
+                              onHover: { over in state.hovering { $0.overLine = over } },
+                              onClick: { state.hovering { $0.toggle() } })
 
                 if manager.signIn != nil { signInView }
                 else if manager.cliMissing { prompt("Claude Code isn't installed", "Tokenotch uses it to sign in and read your usage.") {
