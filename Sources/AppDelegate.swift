@@ -63,6 +63,7 @@ final class NotchPanel: NSPanel {
         panel.level = .init(NSWindow.Level.mainMenu.rawValue + 3)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
+        panel.allowsToolTipsWhenApplicationIsInactive = true // Tokenotch is hardly ever the active app
         panel.isReleasedWhenClosed = false
         panel.onEscape = { [weak self] in self?.close() }
         panel.colorSpace = .sRGB // the display's own profile would keep several MB of colour tables in memory

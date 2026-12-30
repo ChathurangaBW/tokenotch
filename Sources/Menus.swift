@@ -21,35 +21,42 @@ struct GearMenu: View, Equatable {
         Menu {
             Text(AppInfo.versionLine)
             Button("About Tokenotch…") { (NSApp.delegate as? AppDelegate)?.close(); AppInfo.showAbout() } // the dropdown floats above ordinary windows
-            if let version = model.update { Button("Update to \(version)") { Task { await updater.install() } } }
-            else { Button("Check for Updates") { checkNow() } }
+                .help("Version, credits and links")
+            if let version = model.update { Button("Update to \(version)") { Task { await updater.install() } }.help("Downloads it, checks it and restarts Tokenotch") }
+            else { Button("Check for Updates") { checkNow() }.help("Looks for a newer release now") }
             Divider()
             Picker("Menu bar shows", selection: $secondBar) {
                 Text("Session and Weekly").tag("session"); Text("Weekly and Monthly").tag("month")
             }
-            Toggle("CPU graph", isOn: $cpuGraph)
+            .help("Which two bars sit in the menu bar")
+            Toggle("CPU graph", isOn: $cpuGraph).help("The live processor graph in the dropdown")
             Toggle("Activity line in menu bar", isOn: $menuBarActivity).disabled(secondBar == "month" || !cpuGraph)
+                .help("Draws the last 30 seconds over the session bar\nNeeds the CPU graph and Session and Weekly")
             Picker("Theme", selection: $theme) {
                 Text("Automatic").tag(Theme.automatic)
                 Divider()
                 ForEach(Theme.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
             }
+            .help("Seasonal looks. Automatic follows the calendar")
             Toggle("Limit alerts", isOn: Binding(get: { alerts }, set: { on in
                 alerts = on
                 if on { Alerts.shared.ask { manager.show("Allow notifications in System Settings"); Alerts.openSettings() } }
             }))
+            .help("A notification when the session or weekly limit turns orange, and again when it turns red")
             Toggle("Live sync with Claude Code", isOn: Binding(get: { model.liveOn }, set: { manager.setLive($0) }))
+                .help("Updates with every reply, and shows each session's model and context\nAdds a status line to Claude Code's settings")
             Toggle("Open at login", isOn: Binding(get: { model.atLogin }, set: { on in
                 do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
                 catch { manager.show("Couldn't change Open at login") }
                 atLogin = SMAppService.mainApp.status == .enabled
                 if on && SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
             }))
-            Toggle("Check for updates automatically", isOn: $checkUpdates)
+            .help("Starts Tokenotch when you log in")
+            Toggle("Check for updates automatically", isOn: $checkUpdates).help("Looks for new releases on GitHub")
             Divider()
-            Button("Quit") { NSApp.terminate(nil) }
+            Button("Quit") { NSApp.terminate(nil) }.help("Closes Tokenotch and removes it from the menu bar")
         } label: { Image(systemName: "gearshape") }
-        .menuStyle(.button).menuIndicator(.hidden).fixedSize().help("Settings").accessibilityLabel("Settings")
+        .menuStyle(.button).menuIndicator(.hidden).fixedSize().help("Settings\nMenu bar, graph, theme, alerts, Live sync and more").accessibilityLabel("Settings")
     }
 
     private func checkNow() {
@@ -96,6 +103,6 @@ struct AccountMenu: View, Equatable {
             }.contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .help("Switch or add accounts").accessibilityLabel("Account: \(model.name)")
+        .help("Switch, add or remove Claude accounts").accessibilityLabel("Account: \(model.name)")
     }
 }

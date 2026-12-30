@@ -27,16 +27,19 @@ struct ActivityGraph: View {
     @ViewBuilder private var graph: some View {
         HStack(spacing: 10) {
             Text("CPU").font(.system(size: 12, weight: .semibold))
+                .help("Processor use of Claude Code and the Claude app, as a percent of one core\nOver 100% means more than one core is busy")
             Spacer(minLength: 4)
             legend("Claude Code", codeColor, monitor.latest.code, monitor.latest.codeRunning)
+                .help("Blue, above the line: all Claude Code processes together\nidle is under 2%, off means it isn't running")
             legend("Claude", desktopColor, monitor.latest.desktop, monitor.latest.desktopRunning)
+                .help("Purple, below the line: the Claude desktop app\nidle is under 2%, off means it isn't open")
         }
         ActivityCanvas(history: monitor.history, code: monitor.latest.codeRunning, desktop: monitor.latest.desktopRunning, moves: open && !reduceMotion)
         .frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.06)))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .help("How hard Claude Code and the Claude app are working on this Mac. This is not your usage limit.")
+        .help("The last minute of processor use, newest on the right\nClaude Code above the line, the Claude app below it\nThis is not your usage limit")
         .accessibilityElement()
         .accessibilityLabel("CPU activity")
         .accessibilityValue("Claude Code \(ActivityRules.label(percent: monitor.latest.code, running: monitor.latest.codeRunning)), Claude \(ActivityRules.label(percent: monitor.latest.desktop, running: monitor.latest.desktopRunning))")
@@ -60,14 +63,16 @@ struct ActivityGraph: View {
             .buttonStyle(.plain)
             .disabled(monitor.latest.codeSessions == 0)
             .background(HoverArea(onChange: onHover))
+            .help(monitor.latest.codeSessions == 0 ? "No Claude Code sessions are open on this Mac"
+                  : "Claude Code sessions open on this Mac, and how many are working\n" + (sessionsPinned ? "Click to unpin the list" : "Click to keep the list open"))
             .padding(.leading, -6).padding(.vertical, -2) // the highlight overhangs without moving anything
             .accessibilityLabel("Claude Code sessions, \(now)")
             .accessibilityHint(sessionsPinned ? "Hides the list of sessions" : "Keeps the list of sessions open")
             Spacer(minLength: 4)
             Text(today)
+                .help("Today: different sessions Tokenotch has seen since midnight\nPeak: the most open at once\nWith the dropdown closed it looks once a minute, so a very short session can be missed")
         }
         .font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-        .help("Claude Code sessions open on this Mac, and how many are working on something right now. Today counts the different sessions Tokenotch saw, and peak is the most at once. While this is closed it looks once a minute, so a shorter session can be missed.")
         .accessibilityElement(children: .contain)
     }
 

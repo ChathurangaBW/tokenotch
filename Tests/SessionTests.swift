@@ -24,6 +24,19 @@ import Foundation
 
     expect("the bar turns orange when the label reads 70", SessionRules.nearlyFull(69.6) && !SessionRules.nearlyFull(69.4))
 
+    let row = HoverText.session(SessionInfo(id: "a", name: "n", folder: "/x/y", working: true, since: now), model: "Opus", context: 72, now: now)
+    expect("a row's hover text has its details", row.hasPrefix("n\n/x/y\nWorking since today at ") && row.contains("Model: Opus")
+           && row.contains("72% used · 28% left") && row.contains("/compact") && row.hasSuffix("Finder"))
+    let bare = HoverText.session(s("a"), model: nil, context: nil, now: now)
+    expect("and says nothing it doesn't know", bare == "Claude Code\nIdle")
+    let ahead = HoverText.limit("Weekly limit", percent: 60, resetsAt: now.addingTimeInterval(3600), elapsed: 0.5, warning: 75, critical: 90, now: now)
+    expect("a limit's hover text says what is left and the pace", ahead.contains("60% used · 40% left") && ahead.contains("past the mark") && ahead.contains("Orange from 75%"))
+    expect("and waits without numbers", HoverText.limit("Weekly limit", percent: nil, resetsAt: nil, elapsed: nil, warning: 75, critical: 90) == "Weekly limit\nWaiting for Claude's numbers")
+
+    func day(_ n: Double) -> String { HoverText.when(now.addingTimeInterval(n * 86400), now: now) }
+    expect("near days are named, and a week off has its date", day(0).hasPrefix("today at ") && day(1).hasPrefix("tomorrow at ") && day(-1).hasPrefix("yesterday at ")
+           && day(7).hasPrefix(now.addingTimeInterval(7 * 86400).formatted(.dateTime.month(.abbreviated).day())))
+
     var h = SessionsHover()
     h.overLine = true; expect("it opens after a short pause", h.delay(shown: false) == SessionsHover.openDelay && h.wanted)
     h.overLine = false; expect("and closes after a longer one", h.delay(shown: true) == SessionsHover.closeDelay && !h.wanted)

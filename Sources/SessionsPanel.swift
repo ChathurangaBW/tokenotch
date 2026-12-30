@@ -56,6 +56,7 @@ struct SessionsView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Sessions").font(.system(size: 12, weight: .semibold))
+                    .help("Claude Code sessions open on this Mac\nA filled green dot is working, a hollow one is idle\nRest on a row for its details")
                 Spacer(minLength: 8)
                 Text("\(all.count) open · \(monitor.latest.codeWorking) working").font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
             }
@@ -66,8 +67,14 @@ struct SessionsView: View {
                     SessionRow(info: s, live: manager.liveOn ? s.sessionID.flatMap { LiveFeed.sample(session: $0) } : nil, now: now, onReveal: onReveal)
                 }
             }
-            if list.hidden > 0 { note("And \(list.hidden) more") }
-            if !manager.liveOn && !all.isEmpty { note("Turn on Live sync to see model and context") }
+            if list.hidden > 0 {
+                let listed = Set(list.rows.map(\.id))
+                note("And \(list.hidden) more").help(all.filter { !listed.contains($0.id) }.map(SessionRules.name).joined(separator: "\n"))
+            }
+            if !manager.liveOn && !all.isEmpty {
+                note("Turn on Live sync to see model and context")
+                    .help("Gear > Live sync with Claude Code\nAdds each session's model and context after its next reply")
+            }
         }
         .padding(.horizontal, 8).padding(.vertical, 13)
     }
@@ -115,7 +122,7 @@ private struct SessionRow: View {
         }
         .buttonStyle(.plain)
         .background(HoverArea { hover = $0 })
-        .help(info.folder == nil ? "" : "Show this folder in Finder")
+        .help(HoverText.session(info, model: live?.model, context: live?.context, now: now))
         .accessibilityElement(children: .combine)
     }
 
@@ -156,6 +163,7 @@ extension AppDelegate {
         side.isOpaque = false; side.backgroundColor = .clear; side.hasShadow = false
         side.level = panel.level; side.collectionBehavior = panel.collectionBehavior
         side.hidesOnDeactivate = false; side.isReleasedWhenClosed = false
+        side.allowsToolTipsWhenApplicationIsInactive = true
         side.colorSpace = .sRGB
         side.onEscape = { [weak self] in self?.close() }
         let host = NSHostingView(rootView: SessionsView(manager: manager, state: state, monitor: state.activity) { [weak self] folder in

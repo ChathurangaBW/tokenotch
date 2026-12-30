@@ -144,6 +144,8 @@ Under the graph, a line tells you how many Claude Code sessions are open and how
 
 Rest the pointer on that line and a panel opens beside the dropdown, listing each open session. It stays open while the pointer is on the line or the panel. Click the line to keep it open (a pin shows that it is), and click again to close it. Click a session to show its folder in Finder.
 
+Rest the pointer on anything in the dropdown or the sessions panel to see what it is: a limit shows what is left, when it resets and whether you are ahead of the clock, and a session shows its full folder, when it opened and how much context is left.
+
 <img src="docs/sessions-panel.gif" width="620" alt="The pointer rests on the sessions line, a panel listing three sessions slides open beside the dropdown, and it closes when the pointer leaves">
 
 Each row shows the session's name, whether it is working or idle and for how long, its folder and its processor use. With [Live sync](#live-sync) on, it also shows the model and a bar for how full the context is, from the session's next reply. The bar turns orange at 70%. While a row has that bar, its processor use only appears at 10% or more. Usage limits belong to your account, so they aren't split by session.

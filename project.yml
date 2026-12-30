@@ -59,6 +59,7 @@ targets:
       - Sources/Season.swift
       - Sources/Updates.swift
       - Sources/Sessions.swift
+      - Sources/HoverText.swift
     settings:
       base:
         PRODUCT_NAME: Tests
