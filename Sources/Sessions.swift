@@ -4,6 +4,20 @@ import Foundation
 enum SessionRules {
     /// The most rows the panel lists; the rest are counted in one line under them.
     static let limit = 6
+    /// The least processor use, in percent, that a row with a context bar still mentions.
+    static let busyCPU = 10.0
+
+    /// The processor use a row shows: any reading while there is no context to go by, and after that only a busy one.
+    static func cpu(_ cpu: Double?, hasContext: Bool) -> Double? {
+        guard let cpu, !hasContext || cpu.rounded() >= busyCPU else { return nil }
+        return cpu
+    }
+
+    /// The fill, in percent, at which a context bar turns orange.
+    static let fullContext = 70.0
+
+    /// Whether a context is full enough to stand out. Rounded like the label beside the bar.
+    static func nearlyFull(_ context: Double) -> Bool { context.rounded() >= fullContext }
 
     /// How long ago, in the largest whole unit: "40s", "4m", "2h", "3d".
     static func age(_ since: Date, now: Date) -> String {

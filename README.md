@@ -146,7 +146,7 @@ Rest the pointer on that line and a panel opens beside the dropdown, listing eac
 
 <img src="docs/sessions-panel.gif" width="620" alt="The pointer rests on the sessions line, a panel listing three sessions slides open beside the dropdown, and it closes when the pointer leaves">
 
-Each row shows the session's name, its folder, whether it is working or idle and for how long, and its processor use. With [Live sync](#live-sync) on, it also shows the model and how full the context is, from the session's next reply. Usage limits belong to your account, so they aren't split by session.
+Each row shows the session's name, whether it is working or idle and for how long, its folder and its processor use. With [Live sync](#live-sync) on, it also shows the model and a bar for how full the context is, from the session's next reply. The bar turns orange at 70%. While a row has that bar, its processor use only appears at 10% or more. Usage limits belong to your account, so they aren't split by session.
 </div>
 
 - The numbers come from Claude Code itself: it keeps a small file for each open session in `~/.claude/sessions`, which says whether that session is busy or idle. The searches and helpers Claude Code starts are not counted as sessions.

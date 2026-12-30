@@ -18,6 +18,12 @@ import Foundation
     expect("working sessions are kept, in the order given", cut.rows.map(\.id) == ["a", "c", "e"] && cut.hidden == 2)
     expect("a short list is left alone", SessionRules.visible(many, limit: 5).hidden == 0)
 
+    expect("without context a row shows any processor use", SessionRules.cpu(1, hasContext: false) == 1 && SessionRules.cpu(nil, hasContext: false) == nil)
+    expect("beside a context bar it shows only a busy one", SessionRules.cpu(4, hasContext: true) == nil && SessionRules.cpu(9.6, hasContext: true) == 9.6
+           && SessionRules.cpu(35, hasContext: true) == 35 && SessionRules.cpu(nil, hasContext: true) == nil)
+
+    expect("the bar turns orange when the label reads 70", SessionRules.nearlyFull(69.6) && !SessionRules.nearlyFull(69.4))
+
     var h = SessionsHover()
     h.overLine = true; expect("it opens after a short pause", h.delay(shown: false) == SessionsHover.openDelay && h.wanted)
     h.overLine = false; expect("and closes after a longer one", h.delay(shown: true) == SessionsHover.closeDelay && !h.wanted)

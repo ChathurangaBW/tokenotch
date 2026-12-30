@@ -77,7 +77,7 @@ struct SessionsView: View {
     }
 }
 
-/// One session: its name and state, its folder and CPU use, and with Live sync its model and how full its context is.
+/// One session: its name and state, with Live sync its model and how full its context is, then its folder and CPU use.
 private struct SessionRow: View {
     let info: SessionInfo
     let live: LiveSample?
@@ -97,14 +97,15 @@ private struct SessionRow: View {
                     Spacer(minLength: 8)
                     Text(state).fixedSize()
                 }
+                if live?.model != nil || live?.context != nil { context.padding(.leading, 13) }
                 HStack {
                     Text(info.folder.map { SessionRules.folder($0, home: FileManager.default.homeDirectoryForCurrentUser.path) } ?? "")
                         .truncationMode(.middle)
                     Spacer(minLength: 8)
-                    if let cpu = info.cpu { Text("CPU \(Int(cpu.rounded()))%").fixedSize() }
+                    if let cpu = SessionRules.cpu(info.cpu, hasContext: live?.context != nil) { Text("CPU \(Int(cpu.rounded()))%").fixedSize() }
                 }
+                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.75))
                 .padding(.leading, 13)
-                if live?.model != nil || live?.context != nil { context.padding(.leading, 13) }
             }
             .font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.85)).lineLimit(1)
             .padding(.horizontal, 8).padding(.vertical, 6)
@@ -118,20 +119,22 @@ private struct SessionRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// The model, and how full the session's context is, which is what tells when to compact or start over.
     private var context: some View {
         HStack(spacing: 8) {
-            Text([live?.model, live?.context.map { "context \(Int($0.rounded()))%" }].compactMap { $0 }.joined(separator: " · "))
-                .frame(width: 130, alignment: .leading)
+            if let model = live?.model { Text(model) }
             if let p = live?.context {
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.22))
-                        Capsule().fill(p >= 70 ? .orange : codeColor).frame(width: g.size.width * min(max(p, 0), 100) / 100)
+                        Capsule().fill(SessionRules.nearlyFull(p) ? .orange : codeColor).frame(width: g.size.width * min(max(p, 0), 100) / 100)
                     }
                 }
-                .frame(height: 3)
+                .frame(minWidth: 40).frame(height: 5)
+                Text("context \(Int(p.rounded()))%").fixedSize()
             }
         }
+        .padding(.vertical, 1)
     }
 }
 
