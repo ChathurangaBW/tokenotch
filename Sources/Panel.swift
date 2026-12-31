@@ -318,6 +318,7 @@ struct NotchView: View {
                         Image(systemName: "arrow.clockwise")
                             .rotationEffect(.degrees(store.refreshing && !reduceMotion ? 360 : 0))
                             .animation(store.refreshing ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default, value: store.refreshing)
+                            .geometryGroup() // or a line that appears above as it starts to spin makes it go up and down as well
                     }
                     .disabled(store.refreshing).help("Sync now\nAsks Claude Code for your latest usage").accessibilityLabel("Sync now")
                     Button { NSWorkspace.shared.open(claudeAppURL ?? URL(string: "https://claude.ai")!) } label: { Image(systemName: "arrow.up.forward.app") }
