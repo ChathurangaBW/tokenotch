@@ -49,21 +49,23 @@ struct ActivityGraph: View {
     private var sessionsRow: some View {
         let now = ActivityRules.sessionsLabel(sessions: monitor.latest.codeSessions, working: monitor.latest.codeWorking)
         let today = "Today \(monitor.stats.sessions) · peak \(monitor.stats.peak)"
+        // A pinned panel stays open after the last session ends, so the line still has to be there to unpin it.
+        let clickable = monitor.latest.codeSessions > 0 || sessionsPinned
         return HStack(spacing: 4) {
             if !cpu { dot(codeColor, on: monitor.latest.codeSessions > 0).transition(.opacity) } // the graph's legend is gone, so it says whose sessions these are
             Button(action: onClick) {
                 HStack(spacing: 4) {
                     Text(now)
-                    if monitor.latest.codeSessions > 0 { Image(systemName: sessionsPinned ? "pin.fill" : "chevron.left").font(.system(size: 7, weight: .bold)) }
+                    if clickable { Image(systemName: sessionsPinned ? "pin.fill" : "chevron.left").font(.system(size: 7, weight: .bold)) }
                 }
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(sessionsShown ? 0.18 : 0)))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(monitor.latest.codeSessions == 0)
+            .disabled(!clickable)
             .background(HoverArea(onChange: onHover))
-            .help(monitor.latest.codeSessions == 0 ? "No Claude Code sessions are open on this Mac"
+            .help(!clickable ? "No Claude Code sessions are open on this Mac"
                   : "Claude Code sessions open on this Mac, and how many are working\n" + (sessionsPinned ? "Click to unpin the list" : "Click to keep the list open"))
             .padding(.leading, -6).padding(.vertical, -2) // the highlight overhangs without moving anything
             .accessibilityLabel("Claude Code sessions, \(now)")
