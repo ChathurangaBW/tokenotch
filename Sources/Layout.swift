@@ -16,4 +16,18 @@ enum PanelLayout {
         return CGRect(x: (x - window.width / 2).rounded(), y: (screen.maxY - menuBar - window.height).rounded(),
                       width: window.width, height: window.height)
     }
+
+    /// Width of the visible sessions panel. Its window adds the same room for the shadow as the dropdown's.
+    static let sideWidth: CGFloat = 264
+    /// The space between the panel and the sessions panel.
+    static let sideGap: CGFloat = 8
+
+    /// Frame of the sessions panel's window, level with the dropdown's window `main`: on its left, or on its right
+    /// when the screen has no room on the left.
+    static func sideFrame(screen: CGRect, main: CGRect) -> CGRect {
+        let width = sideWidth + (window.width - panelWidth), reach = panelWidth / 2 + sideGap + sideWidth / 2
+        var mid = main.midX - reach
+        if mid - sideWidth / 2 < screen.minX + edgeGap { mid = main.midX + reach }
+        return CGRect(x: (mid - width / 2).rounded(), y: main.minY, width: width, height: main.height)
+    }
 }

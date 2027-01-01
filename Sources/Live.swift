@@ -8,6 +8,9 @@ struct LiveSample: Codable, Equatable {
     var seen: Date?     // when they were last repeated
     var session: Window?
     var weekly: Window?
+    /// The model's short name, and how full the session's context is in percent. For the sessions panel.
+    var model: String? = nil
+    var context: Double? = nil
 }
 
 /// Runs as Claude Code's status line command: `Tokenotch --statusline`.
@@ -30,7 +33,10 @@ enum StatusLine {
         let repeated = last?.session == five && last?.weekly == seven
         if let account = repeated ? last?.account : accountID(config) {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try? JSONEncoder().encode(LiveSample(account: account, at: repeated ? last!.at : now, seen: now, session: five, weekly: seven)).write(to: file, options: .atomic)
+            let model = (root["model"] as? [String: Any])?["display_name"] as? String
+            let context = percentage((root["context_window"] as? [String: Any])?["used_percentage"])
+            try? JSONEncoder().encode(LiveSample(account: account, at: repeated ? last!.at : now, seen: now, session: five, weekly: seven,
+                                                 model: model, context: context)).write(to: file, options: .atomic)
         }
         return [five.map { "5h \(shown($0.percent))%" }, seven.map { "week \(shown($0.percent))%" }].compactMap { $0 }.joined(separator: " · ")
     }
@@ -52,6 +58,13 @@ enum StatusLine {
 enum LiveFeed {
     static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Tokenotch/live")
+
+    /// What one session's status line last reported, or nil if it hasn't yet.
+    static func sample(session id: String, in folder: URL = folder) -> LiveSample? {
+        guard !id.isEmpty, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }),
+              let d = try? Data(contentsOf: folder.appendingPathComponent(id + ".json")) else { return nil }
+        return try? JSONDecoder().decode(LiveSample.self, from: d)
+    }
 
     /// All recent samples. Files from sessions unused for a week are deleted.
     static func read(_ folder: URL = folder, now: Date = Date()) -> [LiveSample] {

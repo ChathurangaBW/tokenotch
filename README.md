@@ -12,8 +12,8 @@
 [Download](https://github.com/ChathurangaBW/tokenotch/releases/latest) · [Install](#install) · [Themes](#themes) · [Limit alerts](#limit-alerts) · [Live sync](#live-sync) · [Accounts](#accounts) · [How it works](#how-it-works)
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshot.png">
-  <img src="docs/demo.gif" width="440" alt="Tokenotch opening its dropdown, then changing through its New Year, Valentine, Easter, Halloween and Christmas themes">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/sessions-panel.png">
+  <img src="docs/demo.gif" width="680" alt="Tokenotch opening its dropdown, then the list of Claude Code sessions beside it, then changing through its New Year, Valentine, Easter, Halloween and Christmas themes">
 </picture>
 
 </div>
@@ -22,7 +22,8 @@ Two small bars in the menu bar show your current session and weekly Claude usage
 
 - **Know when you'll run out.** Reset times, your pace, and an estimate such as "At this pace, limit reached in 40m".
 - **Get told in time.** A Mac notification at 75% and 90%.
-- **See what Claude is doing.** A live graph for Claude Code and the Claude app, and how many sessions are working.
+- **See what Claude is doing.** A live graph for Claude Code and the Claude app.
+- **See every session.** Rest the pointer on the sessions line for a list of your open Claude Code sessions: which are working, for how long, and how full their context is.
 - **Use several accounts.** Switch between them from the dropdown.
 - **Enjoy the seasons.** Clawd becomes a different animated character through the year.
 - **Keep it light.** About 15 MB of memory in the menu bar, a native app, and no analytics.
@@ -38,6 +39,9 @@ Made by [ChathurangaBW](https://github.com/ChathurangaBW). Not affiliated with o
   <tr>
     <td align="center"><img src="docs/accounts.png" width="380" alt="Account menu listing two accounts with Add Account and Remove Account"><br><b>Several accounts</b><br>Click your name to switch, add or remove</td>
     <td align="center"><img src="docs/activity-light.png" width="380" alt="The dropdown over a light desktop"><br><b>At home on any desktop</b><br>Clear glass over light and dark wallpapers</td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/sessions-panel.png" width="680" alt="The sessions panel beside the dropdown, listing three sessions with their state, model, context, folder and processor use"><br><b>Every session at a glance</b><br>Rest the pointer on the sessions line to open the list</td>
   </tr>
 </table>
 </div>
@@ -143,10 +147,26 @@ Under the graph, a line tells you how many Claude Code sessions are open and how
 <img src="docs/sessions.png" width="380" alt="The line under the CPU graph, showing how many sessions are open and working, today's total and the peak">
 </div>
 
+Rest the pointer on that line and a panel opens beside the dropdown, listing each open session. It stays open while the pointer is on the line or the panel.
+
+<div align="center">
+<img src="docs/sessions-panel.gif" width="620" alt="The pointer rests on the sessions line, a panel listing three sessions slides open beside the dropdown, and it closes when the pointer leaves">
+</div>
+
+- Click the line to keep the panel open. A pin shows that it is, and another click closes it.
+- Click a session to show its folder in Finder.
+- Each row shows the session's name, whether it is working or idle and for how long, its folder and its processor use.
+- With [Live sync](#live-sync) on, a row also shows the model and a bar for how full the context is, from the session's next reply. The bar turns orange at 70%. While a row has that bar, its processor use only appears at 10% or more.
+- Usage limits belong to your account, so they aren't split by session.
+
+Rest the pointer on anything in the dropdown or the sessions panel to see what it is: a limit shows what is left, when it resets and whether you are ahead of the clock, and a session shows its full folder, when it opened and how much context is left.
+
+Where the numbers come from:
+
 - The numbers come from Claude Code itself: it keeps a small file for each open session in `~/.claude/sessions`, which says whether that session is busy or idle. The searches and helpers Claude Code starts are not counted as sessions.
 - If a session has no such file, Tokenotch goes by the running `claude` process, and calls it working when it uses at least 3% of a core. With **CPU graph** off, such a session is counted but never shown as working.
 - Today's numbers only include sessions that were running when Tokenotch looked, so a session that starts and ends within a minute can be missed. Treat `peak` as a lower bound.
-- From those files it reads only the process id, the start time and the busy or idle status, never the conversations.
+- From those files it reads only the process id, the session's id, name and folder, the start time, and the busy or idle status with when it last changed, never the conversations. All of it stays on your Mac.
 
 ### Activity in the menu bar
 
@@ -235,6 +255,8 @@ Prefer Xcode? Open `Tokenotch.xcodeproj` and run the **Tokenotch** or **Tests** 
 | `Usage.swift` | One account's numbers and the monthly estimate |
 | `About.swift` | Version, author and repository details, and the About window |
 | `Activity.swift`, `ActivityGraph.swift` | Live activity readings and the graph |
+| `Sessions.swift`, `SessionsPanel.swift` | The list of open sessions beside the dropdown, and when it opens and closes |
+| `HoverText.swift` | What the hover text says |
 | `Menus.swift`, `OpenMenus.swift` | The gear and account menus, which stay still while open |
 | `Pace.swift`, `Alerts.swift` | The time-left estimate, when to alert, and the notifications |
 | `Season.swift`, `Theme.swift` | When each theme is on, and how it looks |
@@ -247,7 +269,7 @@ Prefer Xcode? Open `Tokenotch.xcodeproj` and run the **Tokenotch** or **Tests** 
 
 <table>
   <tr>
-    <td align="center"><a href="https://github.com/todddube"><img src="https://github.com/todddube.png?size=128" width="64" alt="Todd Dube"><br><b>Todd Dube</b></a><br>Activity graph, session counter,<br>About window, Xcode project,<br>newest copy takes over,<br>idea for the seasonal themes</td>
+    <td align="center"><a href="https://github.com/todddube"><img src="https://github.com/todddube.png?size=128" width="64" alt="Todd Dube"><br><b>Todd Dube</b></a><br>Activity graph, session counter,<br>sessions panel, hover text,<br>About window, Xcode project,<br>newest copy takes over,<br>idea for the seasonal themes</td>
     <td align="center"><a href="https://github.com/T0ZSKY"><img src="https://github.com/T0ZSKY.png?size=128" width="64" alt="Tom Limon"><br><b>Tom Limon</b></a><br>Christmas theme</td>
     <td align="center"><a href="https://github.com/AndreaB321"><img src="https://github.com/AndreaB321.png?size=128" width="64" alt="Andrea Boneschi"><br><b>Andrea Boneschi</b></a><br>Option to turn off the CPU graph,<br>npm installs of Claude Code<br>in the graph</td>
   </tr>

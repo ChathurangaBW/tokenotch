@@ -14,6 +14,26 @@ struct ActivitySample: Equatable {
     /// How many of them are working on something right now.
     var codeWorking = 0
     var codeSessions: Int { codeIDs.count }
+    /// The same sessions with what the sessions panel shows about each, oldest first.
+    var sessions: [SessionInfo] = []
+}
+
+/// One open Claude Code session, as the sessions panel lists it. Everything but the CPU use comes from Claude Code's session file.
+struct SessionInfo: Equatable, Identifiable {
+    /// The process id and start time, as in `ActivitySample.codeIDs`.
+    let id: String
+    /// Claude Code's own id for the session, which its status line also gets.
+    var sessionID: String?
+    var name: String?
+    /// The folder it is working in.
+    var folder: String?
+    var working: Bool
+    /// When it last changed between working and idle.
+    var since: Date?
+    /// Percent of one core, or nil when CPU use isn't measured.
+    var cpu: Double?
+    /// When its process started, in microseconds since 1970.
+    var started: UInt64 = 0
 }
 
 /// The pure decisions behind the graph, kept apart from libproc so the tests can check them.
@@ -49,12 +69,17 @@ enum ActivityRules {
     }
 }
 
-/// What Claude Code notes about each open session in `~/.claude/sessions/<process id>.json`. Only these three fields are read.
+/// What Claude Code notes about each open session in `~/.claude/sessions/<process id>.json`. Only the fields below are read.
 struct SessionFile: Decodable, Equatable {
     var pid: pid_t
     /// Milliseconds since 1970, a moment after the process started.
     var startedAt: Double?
     var status: String?
+    var sessionId: String? = nil
+    var name: String? = nil
+    var cwd: String? = nil
+    /// Milliseconds since 1970, when `status` last changed.
+    var statusUpdatedAt: Double? = nil
     /// Whether it is working on a request, or nil if this version of Claude Code doesn't say.
     var busy: Bool? { status.map { $0 == "busy" } }
     /// False when the file was left behind by a session that is gone and `processStart` (microseconds) belongs to a later process.
@@ -69,6 +94,21 @@ struct SessionFile: Decodable, Equatable {
             out[file.pid] = file
         }
         return out
+    }
+}
+
+extension SessionFile {
+    private enum Keys: String, CodingKey { case pid, startedAt, status, sessionId, name, cwd, statusUpdatedAt }
+    /// Only the process id is required. A field of an unexpected type is dropped rather than losing the whole session.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        pid = try c.decode(pid_t.self, forKey: .pid)
+        startedAt = try? c.decode(Double.self, forKey: .startedAt)
+        status = try? c.decode(String.self, forKey: .status)
+        sessionId = try? c.decode(String.self, forKey: .sessionId)
+        name = try? c.decode(String.self, forKey: .name)
+        cwd = try? c.decode(String.self, forKey: .cwd)
+        statusUpdatedAt = try? c.decode(Double.self, forKey: .statusUpdatedAt)
     }
 }
 
@@ -132,20 +172,26 @@ final class ActivitySampler {
 
     /// The open sessions and how many are working. `found` are the processes that look like sessions, with their CPU use.
     /// Claude Code's own files decide when there are any. They also add sessions with another process name, such as npm installs.
-    private func sessions(_ found: [pid_t: (started: UInt64, percent: Double)]) -> (ids: Set<String>, working: Int) {
+    private func sessions(_ found: [pid_t: (started: UInt64, percent: Double)], measured: Bool) -> [SessionInfo] {
         let files = SessionFile.readAll(in: sessionFolder)
-        var ids = Set<String>(), working = 0
-        for (pid, p) in found {
-            ids.insert("\(pid):\(p.started)")
-            let file = files[pid].flatMap { $0.matches(processStart: p.started) ? $0 : nil }
-            if ActivityRules.isWorking(busy: file?.busy, percent: p.percent) { working += 1 }
+        func info(_ pid: pid_t, _ started: UInt64, _ file: SessionFile?, _ percent: Double, cpu: Double?) -> SessionInfo {
+            SessionInfo(id: "\(pid):\(started)", sessionID: file?.sessionId, name: file?.name, folder: file?.cwd,
+                        working: ActivityRules.isWorking(busy: file?.busy, percent: percent),
+                        since: file?.statusUpdatedAt.map { Date(timeIntervalSince1970: $0 / 1000) },
+                        cpu: cpu, started: started)
         }
+        var out = found.map { pid, p in info(pid, p.started, files[pid].flatMap { $0.matches(processStart: p.started) ? $0 : nil }, p.percent, cpu: measured ? p.percent : nil) }
         for (pid, file) in files where found[pid] == nil {
             guard let who = owner(pid), who.mine, file.matches(processStart: who.started) else { continue }
-            ids.insert("\(pid):\(who.started)")
-            if ActivityRules.isWorking(busy: file.busy, percent: 0) { working += 1 }
+            out.append(info(pid, who.started, file, 0, cpu: nil))
         }
-        return (ids, working)
+        return out.sorted { ($0.started, $0.id) < ($1.started, $1.id) }
+    }
+
+    private func fill(_ out: inout ActivitySample, _ all: [SessionInfo]) {
+        out.sessions = all
+        out.codeIDs = Set(all.map(\.id))
+        out.codeWorking = all.filter(\.working).count
     }
 
     private func classify(_ pid: pid_t) -> ActivityKind? {
@@ -188,7 +234,7 @@ final class ActivitySampler {
             markRunning(kind, &out)
             if kind == .code { out.code += percent } else { out.desktop += percent }
         }
-        (out.codeIDs, out.codeWorking) = sessions(found)
+        fill(&out, sessions(found, measured: elapsed > 0))
         lastAt = now
         return out
     }
@@ -215,7 +261,7 @@ final class ActivitySampler {
             if scanned[pid]?.isSession == true { found[pid] = (who.started, 0) }
         }
         var out = ActivitySample()
-        (out.codeIDs, out.codeWorking) = sessions(found)
+        fill(&out, sessions(found, measured: false))
         return out
     }
 
@@ -388,8 +434,14 @@ struct SessionStats: Equatable, Codable {
     private func synthetic() -> ActivitySample {
         ticks += 1
         let burst = max(0, sin(ticks / 4.0)), wave = max(0, sin(ticks / 2.3 + 1))
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let made = [("checkout-flow", "shop", true, 240.0, 31.0), ("fix-flaky-tests", "api", true, 40, 10), ("docs-site", "docs", false, 720, 0)]
+        let rows = made.enumerated().map { i, m in
+            SessionInfo(id: "fake\(i)", sessionID: "fake-\(i)", name: m.0, folder: home + "/code/" + m.1, working: m.2,
+                        since: Date().addingTimeInterval(-m.3), cpu: cpu ? m.4 : nil, started: UInt64(i))
+        }
         return ActivitySample(code: 6 + 80 * burst * burst + 8 * wave, desktop: 3 + 45 * wave * wave,
                               codeRunning: true, desktopRunning: true,
-                              codeIDs: Set((0..<(2 + Int(burst * 2))).map { "fake\(Int(ticks / 12) + $0)" }), codeWorking: burst > 0.3 ? 2 : 1)
+                              codeIDs: Set(rows.map(\.id)), codeWorking: 2, sessions: rows)
     }
 }

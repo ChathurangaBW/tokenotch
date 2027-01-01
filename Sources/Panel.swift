@@ -19,6 +19,34 @@ let claudeAppURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "c
     @Published var notch = CGSize(width: 190, height: 32)
     /// Live readings for the activity graph; sampled while the dropdown is open or the menu bar shows the session line.
     let activity = ActivityMonitor()
+
+    /// Whether the sessions panel is showing beside the dropdown.
+    @Published private(set) var sessionsShown = false
+    /// Whether a click is keeping it open.
+    @Published private(set) var sessionsPinned = false
+    private var hover = SessionsHover()
+    private var hoverWork: DispatchWorkItem?
+
+    /// Takes a change of where the pointer is, or of the pin, and shows or hides the sessions panel after its delay.
+    func hovering(_ change: (inout SessionsHover) -> Void) {
+        guard open else { return } // the closing dropdown can still report the pointer
+        change(&hover)
+        sessionsPinned = hover.pinned
+        hoverWork?.cancel(); hoverWork = nil
+        guard let delay = hover.delay(shown: sessionsShown) else { return }
+        let show = hover.wanted
+        let work = DispatchWorkItem { MainActor.assumeIsolated { [weak self] in self?.sessionsShown = show } }
+        hoverWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Hides the sessions panel at once and forgets the pointer and the pin, for when the dropdown closes.
+    func resetSessions() {
+        hoverWork?.cancel(); hoverWork = nil
+        hover = SessionsHover()
+        sessionsShown = false
+        sessionsPinned = false
+    }
 }
 
 /// The system's own see-through material: Liquid Glass on macOS 26, where the older blur is drawn as flat grey, and that blur before it.
@@ -248,6 +276,7 @@ struct NotchView: View {
                     // The new theme's Clawd drops in with a bounce while the other one shrinks away.
                     ZStack {
                         Clawd(open: state.open, refreshing: store.refreshing, theme: theme).id(theme).transition(themeSwap)
+                            .help("Clawd, keeping an eye on your limits\nGear > Theme dresses him up")
                     }
                     .animation(reduceMotion ? .easeInOut(duration: 0.3) : .spring(response: 0.55, dampingFraction: 0.55), value: theme)
                     VStack(alignment: .leading, spacing: 1) {
@@ -255,13 +284,16 @@ struct NotchView: View {
                             accountMenu
                             Spacer(minLength: 8)
                             Text(store.signedOut ? "" : store.account.plan).font(.system(size: 11, weight: .semibold)).foregroundStyle(coralText).fixedSize()
-                                .help(store.account.since.map { "Subscribed since " + $0.formatted(.dateTime.month(.wide).year()) } ?? "")
+                                .help(store.account.since.map { "Your Claude plan\nSubscribed since " + $0.formatted(.dateTime.month(.wide).year()) } ?? "Your Claude plan")
                         }
                         Text(store.signedOut ? "Not signed in" : store.account.email).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
                             .lineLimit(1).truncationMode(.middle)
+                            .help(store.signedOut ? "Use Sign In below" : "The account these limits belong to\n" + store.account.email)
                     }
                 }
-                ActivityGraph(monitor: state.activity, open: state.open, cpu: cpuGraph)
+                ActivityGraph(monitor: state.activity, open: state.open, cpu: cpuGraph, sessionsShown: state.sessionsShown, sessionsPinned: state.sessionsPinned,
+                              onHover: { over in state.hovering { $0.overLine = over } },
+                              onClick: { state.hovering { $0.toggle() } })
 
                 if manager.signIn != nil { signInView }
                 else if manager.cliMissing { prompt("Claude Code isn't installed", "Tokenotch uses it to sign in and read your usage.") {
@@ -276,8 +308,9 @@ struct NotchView: View {
                 HStack(spacing: 4) {
                     HStack(spacing: 6) {
                         Circle().fill(store.error != nil || manager.notice != nil ? .orange : store.claudeRunning ? .green : .gray).frame(width: 6, height: 6)
-                            .help(store.claudeRunning ? "Claude is open" : "Claude is closed")
+                            .help(store.claudeRunning ? "Green: the Claude app is open" : "Grey: the Claude app is closed")
                         Text(manager.notice ?? store.error ?? status(ctx.date)).monospacedDigit().lineLimit(2)
+                            .help(syncHelp(ctx.date))
                     }
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
                     Spacer()
@@ -285,10 +318,11 @@ struct NotchView: View {
                         Image(systemName: "arrow.clockwise")
                             .rotationEffect(.degrees(store.refreshing && !reduceMotion ? 360 : 0))
                             .animation(store.refreshing ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default, value: store.refreshing)
+                            .geometryGroup() // or a line that appears above as it starts to spin makes it go up and down as well
                     }
-                    .disabled(store.refreshing).help("Sync now").accessibilityLabel("Sync now")
+                    .disabled(store.refreshing).help("Sync now\nAsks Claude Code for your latest usage").accessibilityLabel("Sync now")
                     Button { NSWorkspace.shared.open(claudeAppURL ?? URL(string: "https://claude.ai")!) } label: { Image(systemName: "arrow.up.forward.app") }
-                        .help("Open Claude").accessibilityLabel("Open Claude")
+                        .help(claudeAppURL == nil ? "Open claude.ai in your browser" : "Open the Claude app").accessibilityLabel("Open Claude")
                     GearMenu(model: menus.held(.init(liveOn: manager.liveOn, atLogin: atLogin, update: updater.state.release?.version)), manager: manager, updater: updater, atLogin: $atLogin).equatable()
                 }
                 .buttonStyle(HoverIcon()).font(.system(size: 12))
@@ -308,7 +342,7 @@ struct NotchView: View {
             HStack(spacing: 6) {
                 Text("Version \(r.version)").font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 4)
-                Button("What's New") { NSWorkspace.shared.open(Release.page) }.buttonStyle(PillButton())
+                Button("What's New") { NSWorkspace.shared.open(Release.page) }.buttonStyle(PillButton()).help("Opens the release notes in your browser")
                 Button("Update") { Task { await updater.install() } }.buttonStyle(PillButton(main: true)).help("Downloads it, checks it and restarts Tokenotch")
             }
         case .installing(let r):
@@ -326,19 +360,30 @@ struct NotchView: View {
               caption: store.shares.isEmpty ? nil
                 : store.shares.map { "\($0.name) \(Int($0.percentOfLimit))%" }.joined(separator: "  ·  "),
               pace: elapsed(store.weekly, 7 * 86400))
-            .help("The white mark shows how much of the week has passed.")
+            .help(HoverText.limit("Weekly limit", percent: store.weekly?.percent, resetsAt: store.weekly?.resetsAt,
+                                  elapsed: elapsed(store.weekly, 7 * 86400), warning: store.warning, critical: store.critical))
         meter("Monthly", "Estimate since \(store.month.since().formatted(.dateTime.month(.abbreviated).day()))",
               store.weekly == nil ? nil : store.month.percent(), pace: monthElapsed)
-            .help("Claude has no monthly limit. This compares the weekly usage seen by this app with a month of weekly allowances.")
+            .help("Monthly estimate\nClaude has no monthly limit, so this adds up the weekly usage this app has seen\n100% is a month's worth of weekly allowances")
         meter("Session", resets(store.session), store.session?.percent, caption: store.pace.text(), pace: elapsed(store.session, 5 * 3600))
-            .help("The white mark shows how much of the 5-hour session has passed. The estimate goes by the last 45 minutes.")
-        if let c = store.credits { meter("Credits", "Extra usage this month", c.percent) }
+            .help(HoverText.limit("Session limit (5 hours)", percent: store.session?.percent, resetsAt: store.session?.resetsAt,
+                                  elapsed: elapsed(store.session, 5 * 3600), warning: store.warning, critical: store.critical)
+                  + "\nThe estimate under the bar goes by the last 45 minutes")
+        if let c = store.credits {
+            meter("Credits", "Extra usage this month", c.percent).help("Extra usage beyond your plan's limits, this month")
+        }
     }
 
     private func status(_ now: Date) -> String {
         if manager.signIn != nil { return "Waiting for sign-in" }
         if manager.cliMissing || store.signedOut || store.expired { return "Not syncing" }
         return store.fetchedAt.map { (store.isLive ? "Live · " : "Synced ") + ago($0, now) } ?? "Syncing…"
+    }
+
+    /// Where the numbers come from and when they were last new, for the line at the bottom.
+    private func syncHelp(_ now: Date) -> String {
+        let source = store.isLive ? "Live: from your latest Claude Code reply" : "Asked from Claude Code"
+        return (manager.notice ?? store.error).map { $0 + "\n" } .map { $0 + source } ?? store.fetchedAt.map { source + "\nNew " + HoverText.when($0, now: now) } ?? source
     }
 
     private func label(_ s: UsageStore) -> String {
