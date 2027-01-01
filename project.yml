@@ -10,8 +10,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
-    MARKETING_VERSION: "1.6.0"   # keep in step with build.sh
-    CURRENT_PROJECT_VERSION: "16" # keep in step with build.sh
+    MARKETING_VERSION: "1.7.0"   # keep in step with build.sh
+    CURRENT_PROJECT_VERSION: "17" # keep in step with build.sh
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
